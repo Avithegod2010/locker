@@ -1,0 +1,6 @@
+# Reviewed false positives - see SECURITY-SCANNING.md.
+# The trial-vault password is an intentional, documented default that the
+# UI tells the user to change. It is not a leaked credential.
+7118aaf7f4d37640cadb7226da2e2482516a4f91:app/src/main/java/app/locker/vault/core/TrialVault.kt:generic-api-key:8
+7118aaf7f4d37640cadb7226da2e2482516a4f91:app/src/main/java/app/locker/vault/ui/screens/home/HomeScreen.kt:generic-api-key:1611
+17de59d54f4b052939efae967d0ce90a0e8a4ab2:app/src/main/java/app/locker/vault/ui/screens/home/HomeScreen.kt:generic-api-key:1665

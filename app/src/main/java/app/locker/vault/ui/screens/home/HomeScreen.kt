@@ -1662,7 +1662,7 @@ private fun TrialVaultBanner(
                         if (expired) {
                             "This vault still has your items. Set a real password to keep it, or delete it."
                         } else {
-                            "$label — default password: Qwerty1234567. Set your own before storing real secrets."
+                            "$label — default password: Qwerty1234567. Set your own before storing real secrets." // gitleaks:allow - UI copy for the documented trial default
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

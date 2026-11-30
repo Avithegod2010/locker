@@ -5,7 +5,7 @@ package app.locker.vault.core
  * the vault is used for anything real; the UI keeps reminding the user until it is.
  */
 object TrialVault {
-    const val DEFAULT_PASSWORD = "Qwerty1234567"
+    const val DEFAULT_PASSWORD = "Qwerty1234567" // gitleaks:allow - documented trial default, not a credential
 
     fun isDefaultPassword(value: String): Boolean = value == DEFAULT_PASSWORD
 }

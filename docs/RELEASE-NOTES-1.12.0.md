@@ -52,6 +52,18 @@ published.
 - Temporary encrypted/plaintext working files are cleaned at startup, on lock and on failure.
 - Dependency updates are grouped weekly through Dependabot.
 
+## Community, updates and release notes in the app
+
+- After an upgrade, Locker shows a short **What's new** summary — highlights,
+  improvements, bug fixes and security changes — followed by the **Community &
+  Support** page. The version already seen is remembered so this runs once.
+- **Community & Support** links to the Telegram community
+  (`https://t.me/avithegod_github`), GitHub bug reports and feature requests,
+  the source code, other projects and app sharing.
+- **About → Check for updates** opens the official releases page in the browser
+  and shows verification guidance. Locker has no INTERNET permission and never
+  checks for or downloads updates silently.
+
 ## Compatibility
 
 - Application ID `app.locker.vault` and the release signing certificate are unchanged.
@@ -68,8 +80,8 @@ published.
 ## Release-candidate artifact
 
 - Path: `app/build/outputs/apk/release/app-release.apk` (not committed, not published)
-- Size: 62,412,553 bytes
-- APK SHA-256: `d32acbf01c1ef815b7a62ccbf44f3d76439624861a60fbd1fbd08ff2d909cfac`
+- Size: 62,428,937 bytes
+- APK SHA-256: `cbe5a9a520e92407a8d3c519fcc42a054b716b24bfac2e5d89d8e36ffea92704`
 - Signing certificate SHA-256: `96fb04402dbea1109402e6755e1b1187f393d632f0835d4a790b0ad083420867`
   (verified with `apksigner verify --print-certs`; matches the permanent Locker fingerprint)
 - Permissions: USE_BIOMETRIC, CAMERA, RECORD_AUDIO, DETECT_SCREEN_RECORDING only — no INTERNET

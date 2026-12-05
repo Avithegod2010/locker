@@ -70,13 +70,13 @@ export ANDROID_HOME=/path/to/android-sdk
 
 | Check | Scope | Status | Evidence / notes |
 | --- | --- | --- | --- |
-| `:app:testDebugUnitTest` | All JVM unit tests | PASS | `build-tests-green.log` exit 0; 29 suites, 173 tests, 0 failures, 0 errors |
+| `:app:testDebugUnitTest` | All JVM unit tests | PASS | `build-features-tests.log` exit 0; 30 suites, 179 tests, 0 failures, 0 errors (includes `WhatsNewTest`) |
 | `BackupArchiveVerificationTest` | Full archive verification | PASS | 10 tests including valid archive, wrong password, tamper, truncation, checksum, duplicates, count mismatch, orphan file, unknown collection, limits |
 | `RestoreJournalTest` | Journal phases | PASS | 6 tests |
 | `TrialSafetyTest` | Sample-only gates | PASS | 7 tests |
 | `AutofillMatchingTest` | Strict association rules | PASS | 12 tests |
-| `:app:assembleRelease` | Signed release APK | PASS | `build-release-rc.log` exit 0; 62,412,553 bytes; SHA-256 `d32acbf0...cfac`; signing certificate matches the permanent fingerprint; no INTERNET permission |
-| Lint | Project lint | PASS (warnings) | `build-lint.log` exit 0; `lint-results-debug.txt` has 51 warnings, 0 errors. CI now runs the same task. |
+| `:app:assembleRelease` | Signed release APK | PASS | `build-release-features.log` exit 0; 62,428,937 bytes; SHA-256 `cbe5a9a5...2704`; signing certificate matches the permanent fingerprint; no INTERNET permission |
+| Lint | Project lint | TASK PASS / findings remain | `build-lint-features.log` exit 0 but `lint-results-debug.txt` reports 9 errors and 42 warnings. All 9 are pre-existing findings in `themes.xml`, `Mp4Trimmer.kt`, `AndroidManifest.xml` and `VideoPlayerScreen.kt`; none is in the new update/support screens. `abortOnError=false` means the task succeeds — this is **not** a clean lint report. |
 | Gitleaks history + worktree scan | Secret scan | NOT RUN LOCALLY | pre-commit hook reported "no leaks found" on each commit; CI is authoritative |
 | GitHub Actions unit-test run | CI | NOT VERIFIED | branch not pushed; check before tagging |
 

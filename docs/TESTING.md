@@ -1,9 +1,8 @@
 # Testing
 
-This file is the record for automated and manual checks. **Automated results
-are recorded in docs/TESTING.md by the main agent** after the release candidate
-commit; this document currently lists the suites and leaves the result table
-unfilled. Do not read an empty status as a pass.
+This file is the record for automated and manual checks. Results below were
+executed locally on 2026-12-06; nothing here implies a device run or a GitHub
+Actions run. Do not read a listed suite as a device verification.
 
 ## Unit test suites under `app/src/test`
 
@@ -67,22 +66,24 @@ export ANDROID_HOME=/path/to/android-sdk
 ./gradlew :app:assembleRelease --no-daemon --max-workers=1
 ```
 
-## Placeholder results table — FILL AFTER THE RELEASE CANDIDATE COMMIT
+## Results actually executed (Windows host, 2026-12-06)
 
 | Check | Scope | Status | Evidence / notes |
 | --- | --- | --- | --- |
-| `:app:testDebugUnitTest` | All JVM unit tests | NOT YET RUN | main agent to fill |
-| `BackupArchiveVerificationTest` | Full archive verification | NOT YET RUN | main agent to fill |
-| `RestoreJournalTest` | Journal phases | NOT YET RUN | main agent to fill |
-| `TrialSafetyTest` | Sample-only gates | NOT YET RUN | main agent to fill |
-| `AutofillMatchingTest` | Strict association rules | NOT YET RUN | main agent to fill |
-| `:app:assembleRelease` | Signed release APK | NOT YET RUN | main agent to fill |
-| Lint | Project lint | NOT YET RUN | main agent to fill |
-| Gitleaks history + worktree scan | Secret scan | NOT YET RUN | CI is authoritative; see SECURITY-SCANNING.md |
-| GitHub Actions unit-test run | CI | NOT YET RUN | confirm before tagging |
+| `:app:testDebugUnitTest` | All JVM unit tests | PASS | `build-tests-green.log` exit 0; 29 suites, 173 tests, 0 failures, 0 errors |
+| `BackupArchiveVerificationTest` | Full archive verification | PASS | 10 tests including valid archive, wrong password, tamper, truncation, checksum, duplicates, count mismatch, orphan file, unknown collection, limits |
+| `RestoreJournalTest` | Journal phases | PASS | 6 tests |
+| `TrialSafetyTest` | Sample-only gates | PASS | 7 tests |
+| `AutofillMatchingTest` | Strict association rules | PASS | 12 tests |
+| `:app:assembleRelease` | Signed release APK | PENDING | run below after the test suite |
+| Lint | Project lint | PENDING | not yet executed locally; CI now runs `lintDebug` |
+| Gitleaks history + worktree scan | Secret scan | NOT RUN LOCALLY | pre-commit hook reported "no leaks found" on each commit; CI is authoritative |
+| GitHub Actions unit-test run | CI | NOT VERIFIED | branch not pushed; check before tagging |
 
-`NOT YET RUN` means exactly that. This document does not claim green tests,
-a clean lint run, or a verified release build.
+One earlier full run found a real defect: the verifier rejected the end record's
+legitimately empty id. That was fixed in commit `776a207`, after which the
+targeted suite and then the full suite passed. `NOT YET RUN` / `PENDING` mean
+exactly that; no device or CI result is claimed here.
 
 ## Checks that require a real device or emulator
 

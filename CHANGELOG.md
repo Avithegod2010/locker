@@ -17,9 +17,13 @@ been recorded.
 - **Community & Support page** — Telegram community, GitHub bug reports and
   feature requests, community discussion, source code, other projects and app
   sharing, reachable from **About**.
-- **Update centre** — **About → Check for updates** opens the official releases
-  page in the browser and shows verification guidance. Locker has no INTERNET
-  permission and makes no update request itself.
+- **Update centre** — **About → Check for updates** can read the latest public
+  GitHub release and download the signed APK when network access is enabled. A
+  download is only offered when the remote version is strictly newer, so an
+  older build is never installed as an "update". The APK is checked against the
+  release SHA-256 before installation, behind a development warning.
+- **Internet switch** — located in the navigation drawer, off by default; it
+  controls update checks/downloads and cloud backup only.
 - **Fresh-install restore from the welcome screen** — **Restore a vault** adopts
   the archive's original master key, so items and files stay decryptable without
   the old device, Keystore or biometrics. You choose a new vault password and

@@ -76,6 +76,9 @@ fun UpdaterScreen(
     var downloaded by remember { mutableStateOf<java.io.File?>(null) }
     var downloadedHash by remember { mutableStateOf<String?>(null) }
     var showDevWarning by remember { mutableStateOf(false) }
+    val hasUpdate = release?.let {
+        UpdateClient.isNewer(it.versionName, BuildConfig.VERSION_NAME)
+    } == true
 
     fun check() {
         if (!settings.networkEnabled) {
@@ -98,6 +101,10 @@ fun UpdaterScreen(
     }
 
     fun download() {
+        if (!hasUpdate) {
+            error = "You are already on the latest version."
+            return
+        }
         val asset = release?.apk ?: run { error = "This release has no APK asset."; return }
         progress = 0f
         error = null
@@ -151,25 +158,29 @@ fun UpdaterScreen(
                 },
                 onClick = { if (!checking) check() }
             )
-            release?.apk?.let { asset ->
-                RowDivider()
-                SettingRow(
-                    icon = Icons.Rounded.Download,
-                    tint = BrandBlue,
-                    title = when {
-                        downloaded != null -> "Downloaded and verified"
-                        progress != null -> "Downloading…"
-                        else -> "Download update"
-                    },
-                    subtitle = "${asset.name} · ${Formatting.bytes(asset.sizeBytes)}" +
-                        (asset.sha256?.let { " · SHA-256 verified" } ?: ""),
-                    value = when {
-                        downloaded != null -> "Ready"
-                        progress != null -> "${(progress!! * 100).toInt()}%"
-                        else -> "Download"
-                    },
-                    onClick = { if (progress == null && downloaded == null) download() }
-                )
+            // Only offer a download when the remote version is strictly newer. This prevents
+            // installing an older or identical release over the current build.
+            if (hasUpdate) {
+                release?.apk?.let { asset ->
+                    RowDivider()
+                    SettingRow(
+                        icon = Icons.Rounded.Download,
+                        tint = BrandBlue,
+                        title = when {
+                            downloaded != null -> "Downloaded and verified"
+                            progress != null -> "Downloading…"
+                            else -> "Download update ${release?.versionName.orEmpty()}"
+                        },
+                        subtitle = "${asset.name} · ${Formatting.bytes(asset.sizeBytes)}" +
+                            (asset.sha256?.let { " · SHA-256 available" } ?: ""),
+                        value = when {
+                            downloaded != null -> "Ready"
+                            progress != null -> "${(progress!! * 100).toInt()}%"
+                            else -> "Download"
+                        },
+                        onClick = { if (progress == null && downloaded == null) download() }
+                    )
+                }
             }
         }
 
@@ -183,7 +194,7 @@ fun UpdaterScreen(
             )
         }
 
-        if (downloaded != null) {
+        if (hasUpdate && downloaded != null) {
             Spacer(Modifier.height(12.dp))
             PrimaryButton(
                 text = "Install update",

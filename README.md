@@ -63,9 +63,11 @@
 - **Community & Support** — a dedicated page with the
   [Telegram community](https://t.me/avithegod_github), bug reports, feature
   suggestions, the source code and ways to support the project.
-- **Update centre** — **About → Check for updates** opens the official releases
-  page in your browser and explains how to verify the APK. Locker itself still
-  makes no network request.
+- **Update centre** — **About → Check for updates** reads the latest public
+  GitHub release and downloads the signed APK in-app when the drawer's Internet
+  switch is on. Downloads are offered only for strictly newer versions, and the
+  APK's SHA-256 is checked before the installer opens. Network access is off by
+  default.
 
 Details: [recovery](docs/RECOVERY.md) · [backup format](docs/BACKUP-FORMAT.md) ·
 [crypto](docs/CRYPTO-SPEC.md) · [threat model](docs/THREAT-MODEL.md) ·

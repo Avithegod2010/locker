@@ -8,7 +8,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -58,8 +57,6 @@ import androidx.compose.material.icons.rounded.StickyNote2
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Wifi
-import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -81,7 +78,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -259,7 +255,9 @@ fun HomeScreen(navController: NavController) {
                     itemCount = state.activeCount,
                     totalBytes = state.totalBytes,
                     trialVault = settings.trialVault && !app.isDecoyActive && !app.isHiddenActive,
+                    networkEnabled = settings.networkEnabled,
                     onClose = { closeDrawer() },
+                    onToggleNetwork = { app.preferences.setNetworkEnabled(it) },
                     onSearch = {
                         scope.launch {
                             drawerState.close()
@@ -350,13 +348,6 @@ fun HomeScreen(navController: NavController) {
                         onMenu = { scope.launch { drawerState.open() } },
                         onShield = { showPrivacySheet = true }
                     )
-
-                    if (!app.isDecoyActive && !app.isHiddenActive) {
-                        NetworkToggleRow(
-                            enabled = settings.networkEnabled,
-                            onToggle = { app.preferences.setNetworkEnabled(it) }
-                        )
-                    }
 
                     if (settings.tamperDetected) {
                         TamperWarningBanner(
@@ -1614,53 +1605,6 @@ private fun BulkTagDialog(
             TextButton(onClick = onDismiss) { Text("Cancel") }
         }
     )
-}
-
-@Composable
-private fun NetworkToggleRow(
-    enabled: Boolean,
-    onToggle: (Boolean) -> Unit
-) {
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { onToggle(!enabled) }
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                if (enabled) Icons.Rounded.Wifi else Icons.Rounded.WifiOff,
-                contentDescription = null,
-                tint = if (enabled) BrandMint else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(19.dp)
-            )
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    if (enabled) "Internet on" else "Internet off",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    if (enabled) {
-                        "Updates and cloud backup can use the network."
-                    } else {
-                        "Fully offline. Tap to allow update checks and cloud backup."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Switch(checked = enabled, onCheckedChange = onToggle)
-        }
-    }
 }
 
 @Composable

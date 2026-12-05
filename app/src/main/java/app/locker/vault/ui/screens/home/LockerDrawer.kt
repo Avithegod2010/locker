@@ -36,10 +36,13 @@ import androidx.compose.material.icons.rounded.Sell
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -51,6 +54,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.locker.vault.BuildConfig
 import app.locker.vault.core.Formatting
 import app.locker.vault.ui.components.DashedAddChip
 import app.locker.vault.ui.components.IconTile
@@ -69,8 +73,10 @@ fun DrawerContent(
     itemCount: Int,
     totalBytes: Long,
     trialVault: Boolean,
+    networkEnabled: Boolean,
     onClose: () -> Unit,
     onSearch: () -> Unit,
+    onToggleNetwork: (Boolean) -> Unit,
     onNavigate: (String) -> Unit,
     onLock: () -> Unit
 ) {
@@ -180,6 +186,47 @@ fun DrawerContent(
             DrawerRow(Icons.Rounded.Info, "About", { onNavigate(Routes.ABOUT) })
         }
 
+        Spacer(Modifier.height(12.dp))
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = if (networkEnabled) BrandMint.copy(alpha = 0.14f)
+            else MaterialTheme.colorScheme.surfaceContainer,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    if (networkEnabled) Icons.Rounded.Wifi else Icons.Rounded.WifiOff,
+                    contentDescription = null,
+                    tint = if (networkEnabled) BrandMint else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(19.dp)
+                )
+                Spacer(Modifier.width(11.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        if (networkEnabled) "Internet on" else "Internet off",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        if (networkEnabled) {
+                            "Updates and cloud backup can use the network."
+                        } else {
+                            "Tap to allow update checks and cloud backup."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(checked = networkEnabled, onCheckedChange = onToggleNetwork)
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+
         if (trialVault) {
             Surface(
                 onClick = { onNavigate(Routes.SECURITY) },
@@ -240,7 +287,7 @@ fun DrawerContent(
         }
         Spacer(Modifier.height(12.dp))
         Text(
-            "Locker 1.9.0 · No network permission",
+            "Locker ${BuildConfig.VERSION_NAME} · ${if (networkEnabled) "Internet on" else "Offline by default"}",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
             modifier = Modifier

@@ -221,7 +221,9 @@ class RestoreCoordinator(
                     val record = reader.readHeader()
                     // Ids become file names later; reject path separators and traversal before
                     // any staged blob is written.
-                    if (!SAFE_ID.matches(record.id)) error("Invalid record id in backup")
+                    if (record.type != BackupArchive.TYPE_END && !SAFE_ID.matches(record.id)) {
+                        error("Invalid record id in backup")
+                    }
                     when (record.type) {
                             BackupArchive.TYPE_ITEM -> items += decodeItem(
                                 record.id,

@@ -348,8 +348,11 @@ object BackupArchive {
                         break
                     }
                     val record = reader.readHeader()
-                    if (record.id.isBlank() || record.id.length > MAX_ID_BYTES ||
-                        record.id.any { it.isISOControl() }
+                    // The end record intentionally carries an empty id; every other record
+                    // must identify itself.
+                    if (record.type != TYPE_END &&
+                        (record.id.isBlank() || record.id.length > MAX_ID_BYTES ||
+                            record.id.any { it.isISOControl() })
                     ) {
                         issues += Issue.INVALID_RECORD_ID
                     }

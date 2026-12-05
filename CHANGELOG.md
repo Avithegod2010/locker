@@ -11,6 +11,15 @@ been recorded.
 
 ### Added
 
+- **Post-update "What's new"** — after an upgrade the app shows a short summary
+  of highlights, improvements, bug fixes and security changes, followed by the
+  community page. The version seen is stored locally so the flow runs once.
+- **Community & Support page** — Telegram community, GitHub bug reports and
+  feature requests, community discussion, source code, other projects and app
+  sharing, reachable from **About**.
+- **Update centre** — **About → Check for updates** opens the official releases
+  page in the browser and shows verification guidance. Locker has no INTERNET
+  permission and makes no update request itself.
 - **Fresh-install restore from the welcome screen** — **Restore a vault** adopts
   the archive's original master key, so items and files stay decryptable without
   the old device, Keystore or biometrics. You choose a new vault password and

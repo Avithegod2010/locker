@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Palette
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.AlertDialog
@@ -710,7 +712,9 @@ private fun EditProfileDialog(profile: VaultProfile, onDismiss: () -> Unit) {
 @Composable
 fun AboutScreen(
     onBack: () -> Unit,
-    onDiagnostics: () -> Unit = {}
+    onDiagnostics: () -> Unit = {},
+    onCommunitySupport: () -> Unit = {},
+    onUpdates: () -> Unit = {}
 ) {
     SettingsScaffold(title = "About", onBack = onBack) {
         Spacer(Modifier.height(22.dp))
@@ -779,8 +783,24 @@ fun AboutScreen(
             AboutSecurityRow("No network permission", "The APK cannot create an internet connection.")
         }
 
-        SettingsSectionTitle("Support")
+        SettingsSectionTitle("Updates & community")
         SettingsGroup {
+            SettingRow(
+                icon = Icons.Rounded.SystemUpdate,
+                tint = BrandMint,
+                title = "Check for updates",
+                subtitle = "Open the official releases page in your browser.",
+                onClick = onUpdates
+            )
+            RowDivider()
+            SettingRow(
+                icon = Icons.Rounded.Group,
+                tint = BrandViolet,
+                title = "Community & Support",
+                subtitle = "Telegram community, feedback and ways to help.",
+                onClick = onCommunitySupport
+            )
+            RowDivider()
             SettingRow(
                 icon = Icons.Rounded.BugReport,
                 tint = BrandBlue,

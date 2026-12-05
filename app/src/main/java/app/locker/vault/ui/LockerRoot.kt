@@ -1,5 +1,6 @@
 package app.locker.vault.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -22,9 +23,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.locker.vault.AppContainer
+import app.locker.vault.BuildConfig
 import app.locker.vault.core.DisguiseManager
 import app.locker.vault.core.SessionState
+import app.locker.vault.core.WhatsNew
 import app.locker.vault.ui.navigation.LockerNavHost
+import app.locker.vault.ui.screens.settings.CommunitySupportScreen
 import app.locker.vault.ui.screens.disguise.CalculatorScreen
 import app.locker.vault.ui.screens.disguise.CalendarDisguiseScreen
 import app.locker.vault.ui.screens.disguise.NotesDisguiseScreen
@@ -32,6 +36,7 @@ import app.locker.vault.ui.screens.lock.LockScreen
 import app.locker.vault.ui.screens.onboarding.BiometricSetupScreen
 import app.locker.vault.ui.screens.onboarding.OnboardingScreen
 import app.locker.vault.ui.screens.onboarding.RecoveryKeyScreen
+import app.locker.vault.ui.screens.onboarding.WhatsNewScreen
 import app.locker.vault.ui.theme.LockerTheme
 import kotlinx.coroutines.launch
 
@@ -41,9 +46,20 @@ fun LockerRoot(container: AppContainer) {
     val space by container.activeSpace.collectAsStateWithLifecycle()
     val sessionState by space.session.state.collectAsStateWithLifecycle()
     var disguisePassed by remember { mutableStateOf(false) }
+    // 0 = what's new, 1 = community/support, null = not shown this launch.
+    var postUpdateStep by remember { mutableStateOf<Int?>(null) }
+    val whatsNew = WhatsNew.forUpgrade(settings.lastSeenVersionCode, BuildConfig.VERSION_CODE)
 
     LaunchedEffect(space.id) {
         disguisePassed = false
+    }
+    LaunchedEffect(sessionState, space.id, settings.lastSeenVersionCode) {
+        if (sessionState == SessionState.UNLOCKED &&
+            !container.isDecoyActive && !container.isHiddenActive &&
+            whatsNew.isNotEmpty() && postUpdateStep == null
+        ) {
+            postUpdateStep = 0
+        }
     }
     LaunchedEffect(sessionState, space.id) {
         if (sessionState != SessionState.LOCKED) disguisePassed = false
@@ -103,6 +119,35 @@ fun LockerRoot(container: AppContainer) {
                                 SessionState.UNLOCKED -> LockerNavHost()
                             }
                         }
+                    }
+                }
+
+                postUpdateStep?.let { step ->
+                    BackHandler(enabled = true) {
+                        if (step == 1) {
+                            postUpdateStep = 0
+                        } else {
+                            container.preferences.markVersionSeen(BuildConfig.VERSION_CODE)
+                            postUpdateStep = null
+                        }
+                    }
+                    when (step) {
+                        0 -> whatsNew.firstOrNull()?.let { release ->
+                            WhatsNewScreen(
+                                release = release,
+                                onContinue = { postUpdateStep = 1 }
+                            )
+                        } ?: run {
+                            container.preferences.markVersionSeen(BuildConfig.VERSION_CODE)
+                            postUpdateStep = null
+                        }
+                        else -> CommunitySupportScreen(
+                            onBack = { postUpdateStep = 0 },
+                            onDone = {
+                                container.preferences.markVersionSeen(BuildConfig.VERSION_CODE)
+                                postUpdateStep = null
+                            }
+                        )
                     }
                 }
             }

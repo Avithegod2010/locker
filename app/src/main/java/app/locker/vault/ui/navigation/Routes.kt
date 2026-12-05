@@ -15,6 +15,8 @@ object Routes {
     const val APPEARANCE = "appearance"
     const val GENERAL = "general"
     const val ABOUT = "about"
+    const val COMMUNITY_SUPPORT = "community-support"
+    const val UPDATER = "updater"
     const val BACKUP = "backup"
     const val PASSWORD_HEALTH = "password-health"
     const val IMPORT_PASSWORDS = "import-passwords"

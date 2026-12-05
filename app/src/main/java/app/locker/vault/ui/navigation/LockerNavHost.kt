@@ -32,6 +32,7 @@ import app.locker.vault.ui.screens.settings.AboutScreen
 import app.locker.vault.ui.screens.settings.AccountScreen
 import app.locker.vault.ui.screens.settings.AppearanceSettingsScreen
 import app.locker.vault.ui.screens.settings.BackupScreen
+import app.locker.vault.ui.screens.settings.CommunitySupportScreen
 import app.locker.vault.ui.screens.settings.DiagnosticsScreen
 import app.locker.vault.ui.screens.settings.GeneralSettingsScreen
 import app.locker.vault.ui.screens.settings.ImportPasswordsScreen
@@ -39,6 +40,7 @@ import app.locker.vault.ui.screens.settings.PasswordHealthScreen
 import app.locker.vault.ui.screens.settings.RecoverySharesScreen
 import app.locker.vault.ui.screens.settings.SecuritySettingsScreen
 import app.locker.vault.ui.screens.settings.TagManagerScreen
+import app.locker.vault.ui.screens.settings.UpdaterScreen
 import app.locker.vault.ui.screens.trash.TrashScreen
 import app.locker.vault.ui.screens.viewer.PhotoViewerScreen
 import app.locker.vault.ui.screens.viewer.PdfViewerScreen
@@ -134,8 +136,16 @@ fun LockerNavHost() {
         composable(Routes.ABOUT) {
             AboutScreen(
                 onBack = { navController.popBackStack() },
-                onDiagnostics = { navController.navigate(Routes.DIAGNOSTICS) }
+                onDiagnostics = { navController.navigate(Routes.DIAGNOSTICS) },
+                onCommunitySupport = { navController.navigate(Routes.COMMUNITY_SUPPORT) },
+                onUpdates = { navController.navigate(Routes.UPDATER) }
             )
+        }
+        composable(Routes.COMMUNITY_SUPPORT) {
+            CommunitySupportScreen(onBack = { navController.popBackStack() })
+        }
+        composable(Routes.UPDATER) {
+            UpdaterScreen(onBack = { navController.popBackStack() })
         }
         composable(Routes.DIAGNOSTICS) {
             DiagnosticsScreen(onBack = { navController.popBackStack() })

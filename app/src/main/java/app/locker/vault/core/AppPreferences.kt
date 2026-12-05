@@ -71,7 +71,12 @@ data class AppSettings(
     /** True once the first-run tour inside a trial vault has been dismissed. */
     val trialTourSeen: Boolean = false,
     val tamperDetected: Boolean = false,
-    val legacyVideosMigrated: Boolean = false
+    val legacyVideosMigrated: Boolean = false,
+    /**
+     * versionCode the user has already been shown in the post-update notes. The default is the
+     * last release before this feature existed, so upgrading from 1.11.0 shows the 1.12.0 notes.
+     */
+    val lastSeenVersionCode: Int = 13
 )
 
 /** Launcher disguise chosen by the user; see [DisguiseManager]. */
@@ -138,7 +143,8 @@ class AppPreferences(context: Context) {
         trialStartedAt = prefs.getLong("trial_started_at", 0L),
         trialTourSeen = prefs.getBoolean("trial_tour_seen", false),
         tamperDetected = prefs.getBoolean("tamper_detected", false),
-        legacyVideosMigrated = prefs.getBoolean("legacy_videos_migrated", false)
+        legacyVideosMigrated = prefs.getBoolean("legacy_videos_migrated", false),
+        lastSeenVersionCode = prefs.getInt("last_seen_version_code", 13)
     )
 
     private fun update(block: android.content.SharedPreferences.Editor.() -> Unit) {
@@ -246,6 +252,10 @@ class AppPreferences(context: Context) {
 
     fun setLegacyVideosMigrated(value: Boolean) =
         update { putBoolean("legacy_videos_migrated", value) }
+
+    /** Called only after the user has seen both the notes and the support page. */
+    fun markVersionSeen(versionCode: Int) =
+        update { putInt("last_seen_version_code", versionCode) }
 
     fun clearDuressCredentials() = update {
         remove("duress_salt")

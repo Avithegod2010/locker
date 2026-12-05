@@ -58,6 +58,14 @@
   an exact host or exact reverse-DNS package match. Package-tail, parent-domain
   and subdomain shortcuts are gone, and no dataset is offered for an unverified
   association.
+- **What's new after an update** — after each upgrade, Locker shows a short,
+  readable summary of new features, improvements, fixes and security changes.
+- **Community & Support** — a dedicated page with the
+  [Telegram community](https://t.me/avithegod_github), bug reports, feature
+  suggestions, the source code and ways to support the project.
+- **Update centre** — **About → Check for updates** opens the official releases
+  page in your browser and explains how to verify the APK. Locker itself still
+  makes no network request.
 
 Details: [recovery](docs/RECOVERY.md) · [backup format](docs/BACKUP-FORMAT.md) ·
 [crypto](docs/CRYPTO-SPEC.md) · [threat model](docs/THREAT-MODEL.md) ·

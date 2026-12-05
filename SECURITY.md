@@ -16,7 +16,8 @@ Please use **Security → Report a vulnerability** on this repository. Do not op
 - Backups are separately encrypted `.locker` archives; format v1 is fully
   verified before any restore mutation (see below)
 - Android Keystore-backed biometric key with authentication required
-- No network permission; Android backup and device transfer disabled
+- Network access is optional and **off by default**. When enabled, it is used only for the signed APK update feed and for cloud backup through Android's system DocumentsProvider. The app has no account, no telemetry, and never uploads vault contents or credentials.
+- Android system backup and device transfer remain disabled
 - Screenshot protection, screen-recording detection, external-display locking, secure clipboard, and auto-lock
 - Android 8.0 / API 26 minimum; application id `app.locker.vault` and the release
   signing fingerprint below are unchanged. Local release builds have R8

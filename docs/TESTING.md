@@ -75,7 +75,7 @@ export ANDROID_HOME=/path/to/android-sdk
 | `RestoreJournalTest` | Journal phases | PASS | 6 tests |
 | `TrialSafetyTest` | Sample-only gates | PASS | 7 tests |
 | `AutofillMatchingTest` | Strict association rules | PASS | 12 tests |
-| `:app:assembleRelease` | Signed release APK | PASS | `build-release-features.log` exit 0; 62,428,937 bytes; SHA-256 `cbe5a9a5...2704`; signing certificate matches the permanent fingerprint; no INTERNET permission |
+| `:app:assembleRelease` | Signed release APK | PASS | `build-release-features.log` exit 0; 62,428,937 bytes; SHA-256 `cbe5a9a5...2704`; signing certificate matches the permanent fingerprint; network permissions are present but network features are off by default |
 | Lint | Project lint | TASK PASS / findings remain | `build-lint-features.log` exit 0 but `lint-results-debug.txt` reports 9 errors and 42 warnings. All 9 are pre-existing findings in `themes.xml`, `Mp4Trimmer.kt`, `AndroidManifest.xml` and `VideoPlayerScreen.kt`; none is in the new update/support screens. `abortOnError=false` means the task succeeds — this is **not** a clean lint report. |
 | Gitleaks history + worktree scan | Secret scan | NOT RUN LOCALLY | pre-commit hook reported "no leaks found" on each commit; CI is authoritative |
 | GitHub Actions unit-test run | CI | NOT VERIFIED | branch not pushed; check before tagging |

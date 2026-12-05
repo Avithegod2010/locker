@@ -170,7 +170,7 @@ vault.
 
 ## 🛡️ Security design
 
-Locker encrypts vault items and files on-device and has no internet permission. See the [security policy](SECURITY.md).
+Locker encrypts vault items and files on-device. Network access is **off by default**; when you enable it, it is used only for update checks/downloads and for cloud backup through the system folder picker. Vault contents and credentials are never uploaded. See the [security policy](SECURITY.md) and [privacy policy](PRIVACY.md).
 
 > [!IMPORTANT]
 > Save your recovery code outside the vault. If you lose both your password and your recovery code, you lose access to the vault.

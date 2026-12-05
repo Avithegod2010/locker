@@ -6,11 +6,18 @@ written to disk.
 
 ## What leaves the device
 
-Nothing. The app declares no `INTERNET` permission (the manifest explicitly
-removes it with `tools:node="remove"`), Android backup and device transfer are
-disabled, and there is no analytics, crash-upload or messaging SDK. Moving a
-vault between devices is a manual action: you copy an encrypted `.locker` file
-yourself and read it back with its backup password.
+**Nothing, unless you enable network access and start an update or cloud backup.**
+
+- Network access is **off by default**, controlled by a switch on the home screen
+  and in **Updates**.
+- When enabled, Locker reads the public GitHub release metadata and may download
+  the signed APK. It sends no vault data, no account identifier and no telemetry.
+- A cloud backup writes the same encrypted `.locker` archive through Android's
+  system folder picker (for example Google Drive). The provider only receives
+  encrypted bytes; Locker does not connect a Google account or handle OAuth
+  tokens.
+- Android backup and device transfer remain disabled, and there is no analytics,
+  crash-upload or advertising SDK.
 
 ## What is stored on the device
 
@@ -50,7 +57,8 @@ promise it on Android.
 
 ## What is not implemented
 
-- No account, cloud storage, sync, remote wipe or cross-device sharing service.
+- No account, built-in cloud service, sync, remote wipe or cross-device sharing
+  service. Cloud backup is a user-chosen folder through the system picker.
 - No analytics, telemetry, advertising identifiers or crash upload.
 - No guaranteed physical erasure of decrypted temporary files.
 - No independent security audit or certification; see

@@ -28,8 +28,9 @@ your old paper shares will not open the restored vault.
    a backup password of at least 10 characters. Do not reuse the vault password
    unless you are willing to store one secret in two places.
 3. Keep the resulting `Locker-YYYYMMDD-HHMM.locker` file somewhere you can reach
-   from the other device. Copying it yourself is the only transfer; Locker has
-   no network permission and does not upload it.
+   from the other device. If network access is enabled, you can instead write the
+   archive to a cloud folder through Android's folder picker; the archive stays
+   encrypted and vault contents are never uploaded.
 4. Record the original vault's recovery code from **Security → Recovery key**, or
    regenerate the three paper shares from **Security → Recovery shares** (any two
    reconstruct the code). Print or write them down; the app does not store the

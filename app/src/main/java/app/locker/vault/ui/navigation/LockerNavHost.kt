@@ -145,7 +145,14 @@ fun LockerNavHost() {
             CommunitySupportScreen(onBack = { navController.popBackStack() })
         }
         composable(Routes.UPDATER) {
-            UpdaterScreen(onBack = { navController.popBackStack() })
+            UpdaterScreen(
+                onBack = { navController.popBackStack() },
+                onOpenBackup = {
+                    navController.navigate(Routes.BACKUP) {
+                        launchSingleTop = true
+                    }
+                }
+            )
         }
         composable(Routes.DIAGNOSTICS) {
             DiagnosticsScreen(onBack = { navController.popBackStack() })

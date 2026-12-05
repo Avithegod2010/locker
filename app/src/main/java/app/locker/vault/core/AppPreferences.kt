@@ -76,7 +76,11 @@ data class AppSettings(
      * versionCode the user has already been shown in the post-update notes. The default is the
      * last release before this feature existed, so upgrading from 1.11.0 shows the 1.12.0 notes.
      */
-    val lastSeenVersionCode: Int = 13
+    val lastSeenVersionCode: Int = 13,
+    /** Epoch millis until which home-screen warnings are temporarily hidden. */
+    val warningSnoozedUntil: Long = 0L,
+    /** App-level network switch. Every network feature checks this before running. */
+    val networkEnabled: Boolean = false
 )
 
 /** Launcher disguise chosen by the user; see [DisguiseManager]. */
@@ -144,7 +148,9 @@ class AppPreferences(context: Context) {
         trialTourSeen = prefs.getBoolean("trial_tour_seen", false),
         tamperDetected = prefs.getBoolean("tamper_detected", false),
         legacyVideosMigrated = prefs.getBoolean("legacy_videos_migrated", false),
-        lastSeenVersionCode = prefs.getInt("last_seen_version_code", 13)
+        lastSeenVersionCode = prefs.getInt("last_seen_version_code", 13),
+        warningSnoozedUntil = prefs.getLong("warning_snoozed_until", 0L),
+        networkEnabled = prefs.getBoolean("network_enabled", false)
     )
 
     private fun update(block: android.content.SharedPreferences.Editor.() -> Unit) {
@@ -256,6 +262,15 @@ class AppPreferences(context: Context) {
     /** Called only after the user has seen both the notes and the support page. */
     fun markVersionSeen(versionCode: Int) =
         update { putInt("last_seen_version_code", versionCode) }
+
+    /** Hides home-screen warnings for one hour without dismissing their underlying state. */
+    fun snoozeWarningsForOneHour(now: Long = System.currentTimeMillis()) =
+        update { putLong("warning_snoozed_until", now + 60L * 60L * 1000L) }
+
+    fun clearWarningSnooze() = update { putLong("warning_snoozed_until", 0L) }
+
+    fun setNetworkEnabled(value: Boolean) =
+        update { putBoolean("network_enabled", value) }
 
     fun clearDuressCredentials() = update {
         remove("duress_salt")

@@ -8,7 +8,7 @@ Locker is a **fully offline, local-first Android vault** for secrets, notes, rea
 
 Non-negotiable product constraints:
 
-- **No INTERNET permission**, no account, no cloud, no sync, no telemetry.
+- **Network access is optional and off by default**; when enabled it is limited to update checks/downloads and explicit cloud backup. No account, no telemetry, and vault contents are never uploaded.
 - Everything is encrypted on-device before it is written to disk.
 - The app must remain usable with the system back gesture and one-handed phone use.
 - Same release signing key forever. Never change the keystore or applicationId.

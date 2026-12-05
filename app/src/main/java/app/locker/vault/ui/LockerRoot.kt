@@ -12,6 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -131,23 +132,30 @@ fun LockerRoot(container: AppContainer) {
                             postUpdateStep = null
                         }
                     }
-                    when (step) {
-                        0 -> whatsNew.firstOrNull()?.let { release ->
-                            WhatsNewScreen(
-                                release = release,
-                                onContinue = { postUpdateStep = 1 }
-                            )
-                        } ?: run {
-                            container.preferences.markVersionSeen(BuildConfig.VERSION_CODE)
-                            postUpdateStep = null
-                        }
-                        else -> CommunitySupportScreen(
-                            onBack = { postUpdateStep = 0 },
-                            onDone = {
+                    // Opaque full-screen layer: these screens must never show the vault behind
+                    // them, which previously caused the support page to overlap the home screen.
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        color = MaterialTheme.colorScheme.background
+                    ) {
+                        when (step) {
+                            0 -> whatsNew.firstOrNull()?.let { release ->
+                                WhatsNewScreen(
+                                    release = release,
+                                    onContinue = { postUpdateStep = 1 }
+                                )
+                            } ?: run {
                                 container.preferences.markVersionSeen(BuildConfig.VERSION_CODE)
                                 postUpdateStep = null
                             }
-                        )
+                            else -> CommunitySupportScreen(
+                                onBack = { postUpdateStep = 0 },
+                                onDone = {
+                                    container.preferences.markVersionSeen(BuildConfig.VERSION_CODE)
+                                    postUpdateStep = null
+                                }
+                            )
+                        }
                     }
                 }
             }

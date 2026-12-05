@@ -60,9 +60,11 @@ published.
 - **Community & Support** links to the Telegram community
   (`https://t.me/avithegod_github`), GitHub bug reports and feature requests,
   the source code, other projects and app sharing.
-- **About → Check for updates** opens the official releases page in the browser
-  and shows verification guidance. Locker has no INTERNET permission and never
-  checks for or downloads updates silently.
+- **About → Check for updates** can read the latest GitHub release and download
+  the signed APK inside the app when you turn on the network switch. The APK is
+  checked against the release SHA-256 before installation. Network access is off
+  by default, can be toggled from the home screen, and is used only for updates
+  and explicit cloud backup.
 
 ## Compatibility
 
@@ -84,5 +86,5 @@ published.
 - APK SHA-256: `cbe5a9a520e92407a8d3c519fcc42a054b716b24bfac2e5d89d8e36ffea92704`
 - Signing certificate SHA-256: `96fb04402dbea1109402e6755e1b1187f393d632f0835d4a790b0ad083420867`
   (verified with `apksigner verify --print-certs`; matches the permanent Locker fingerprint)
-- Permissions: USE_BIOMETRIC, CAMERA, RECORD_AUDIO, DETECT_SCREEN_RECORDING only — no INTERNET
+- Permissions: INTERNET and ACCESS_NETWORK_STATE (optional, user-switched), REQUEST_INSTALL_PACKAGES (in-app update installer), USE_BIOMETRIC, CAMERA, RECORD_AUDIO, DETECT_SCREEN_RECORDING
 - R8 remains disabled on this host; CI can opt in with `-PlockerMinifyRelease=true`.

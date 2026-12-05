@@ -104,6 +104,9 @@ fun BackupScreen(onBack: () -> Unit) {
     var verifyBackupPassword by remember { mutableStateOf("") }
     var verifyingBackup by remember { mutableStateOf(false) }
     var verifyAnyUri by remember { mutableStateOf<Uri?>(null) }
+    var showCloudPassword by remember { mutableStateOf(false) }
+    var cloudPassword by remember { mutableStateOf("") }
+    var cloudConfirm by remember { mutableStateOf("") }
 
     val createLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/octet-stream")
@@ -333,6 +336,97 @@ fun BackupScreen(onBack: () -> Unit) {
                         else -> {
                             verifyBackupPassword = ""
                             showVerifyBackup = true
+                        }
+                    }
+                }
+            )
+        }
+
+        SettingsSectionTitle("Cloud backup (Google Drive)")
+        InfoBanner(
+            icon = Icons.Rounded.CloudOff,
+            tint = BrandBlue,
+            title = "Encrypted before it leaves",
+            text = "Choose Google Drive (or any cloud provider) in the folder picker. Locker writes the same encrypted .locker archive through Android's system picker, so the provider only ever sees encrypted bytes. No Google account is connected inside Locker."
+        )
+        SettingsGroup {
+            SettingRow(
+                icon = Icons.Rounded.CloudOff,
+                tint = BrandBlue,
+                title = "Cloud backup folder",
+                subtitle = "Pick Google Drive or another provider folder.",
+                value = if (settings.autoBackupTreeUri.isBlank()) "Not chosen" else "Selected",
+                onClick = {
+                    app.session.beginExternalActivity()
+                    treeLauncher.launch(null)
+                }
+            )
+            RowDivider()
+            SettingRow(
+                icon = Icons.Rounded.Archive,
+                tint = BrandMint,
+                title = "Back up to cloud now",
+                subtitle = "Create one encrypted archive in the chosen folder.",
+                value = "Run",
+                onClick = {
+                    if (settings.autoBackupTreeUri.isBlank()) {
+                        app.session.beginExternalActivity()
+                        treeLauncher.launch(null)
+                    } else {
+                        cloudPassword = ""
+                        cloudConfirm = ""
+                        showCloudPassword = true
+                    }
+                }
+            )
+        }
+
+        if (showCloudPassword) {
+            BackupPasswordDialog(
+                title = "Cloud backup password",
+                description = "This password encrypts the cloud archive. It is separate from your vault password and is required to restore the backup.",
+                password = cloudPassword,
+                confirm = cloudConfirm,
+                onPassword = { cloudPassword = it },
+                onConfirm = { cloudConfirm = it },
+                onDismiss = { showCloudPassword = false },
+                onContinue = {
+                    val password = cloudPassword
+                    val treeUri = settings.autoBackupTreeUri
+                    showCloudPassword = false
+                    cloudPassword = ""
+                    cloudConfirm = ""
+                    if (password.length < 10 || treeUri.isBlank()) return@BackupPasswordDialog
+                    progressTitle = "Encrypting cloud backup"
+                    progress = 0f
+                    error = null
+                    status = null
+                    scope.launch {
+                        val result = withContext(Dispatchers.IO) {
+                            runCatching {
+                                val tree = DocumentFile.fromTreeUri(context, Uri.parse(treeUri))
+                                    ?: error("Cloud folder is unavailable")
+                                val target = tree.createFile(
+                                    "application/octet-stream",
+                                    app.backupManager.suggestedFileName()
+                                ) ?: error("Could not create the cloud backup file")
+                                val created = app.backupManager.createBackup(
+                                    uri = target.uri,
+                                    password = password.toCharArray(),
+                                    onProgress = { progress = it }
+                                )
+                                if (created.isFailure) {
+                                    target.delete()
+                                    throw created.exceptionOrNull() ?: IllegalStateException("Cloud backup failed")
+                                }
+                                target
+                            }
+                        }
+                        progress = null
+                        result.onSuccess {
+                            status = "Cloud backup created · encrypted .locker archive"
+                        }.onFailure {
+                            error = it.message ?: "Could not create the cloud backup"
                         }
                     }
                 }

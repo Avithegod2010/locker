@@ -1,0 +1,118 @@
+# Testing
+
+This file is the record for automated and manual checks. **Automated results
+are recorded in docs/TESTING.md by the main agent** after the release candidate
+commit; this document currently lists the suites and leaves the result table
+unfilled. Do not read an empty status as a pass.
+
+## Unit test suites under `app/src/test`
+
+Cryptography and encoding:
+
+- `core/CryptoTest.kt` — AES-256-GCM round-trip and tamper rejection, Argon2id
+  determinism, SHA-256, wiping
+- `RecoveryCodeTest.kt`, `RecoveryCodeFormatTest.kt` — numeric check digit,
+  legacy Base32 keys, five-group display/verification
+- `RecoverySharesTest.kt` — Shamir 2-of-3 reconstruction
+- `TotpTest.kt` — RFC 6238 vectors
+
+Parsing, audit and history:
+
+- `ImportParsingTest.kt`, `PasswordImportTest.kt` — CSV / Bitwarden / ZIP parsing
+- `PasswordAuditTest.kt`, `PasswordGeneratorTest.kt`, `PasswordHistoryTest.kt`,
+  `ItemHistoryTest.kt`
+- `PdfTextIndexTest.kt`, `PdfRangesGeometryTest.kt`, `PageQuadTest.kt`
+- `MediaExportTest.kt`, `VideoTranscodeTest.kt`, `SilenceGateTest.kt`,
+  `AutoCaptureGateTest.kt`
+- `CalculatorEngineTest.kt`, `CollectionLocksTest.kt`, `RestoreDiffTest.kt`
+- `TrialVaultTest.kt`, `TrialContentTest.kt`, `TrialWindowTest.kt`
+
+New JVM tests for 1.12.0:
+
+- `BackupArchiveVerificationTest.kt` — synthetic v1 archives: valid full verify,
+  wrong password, record authentication failure, truncation, checksum mismatch,
+  duplicate ids, manifest count mismatch, orphan file, unknown collection,
+  resource limits
+- `RestoreJournalTest.kt` — phase semantics (`needsRecovery`, `needsRollback`),
+  JSON round-trip, malformed journal rejection, no vault content in the journal
+- `TrialSafetyTest.kt` — sample-only gating of real data / import / share /
+  autofill, warnings only in sample-only mode, no leaked password or recovery code
+- `AutofillMatchingTest.kt` — exact host and reverse-DNS matches; tail, suffix,
+  parent/subdomain tricks rejected; local/private destinations rejected;
+  userinfo/whitespace/malformed hosts rejected
+
+## Commands
+
+Windows (PowerShell), with the toolchain environment from the project brief:
+
+```powershell
+$env:JAVA_HOME='C:\Dev\jdk\jdk-17.0.20+8'
+$env:GRADLE_USER_HOME='C:\Dev\.gradle'
+$env:ANDROID_HOME='C:\Dev\android-sdk'
+
+.\gradlew.bat :app:testDebugUnitTest --no-daemon --max-workers=1
+.\gradlew.bat :app:assembleRelease --no-daemon --max-workers=1
+```
+
+If the host runs out of memory, stop unrelated Gradle/Java processes and retry
+with `"-Dorg.gradle.jvmargs=-Xmx1280m -XX:MaxMetaspaceSize=320m"`. R8 stays
+disabled on this host; do not enable it to make a test pass.
+
+macOS / Linux (adapt JDK and SDK paths to the machine):
+
+```bash
+export JAVA_HOME=/path/to/jdk-17
+export ANDROID_HOME=/path/to/android-sdk
+./gradlew :app:testDebugUnitTest --no-daemon --max-workers=1
+./gradlew :app:assembleRelease --no-daemon --max-workers=1
+```
+
+## Placeholder results table — FILL AFTER THE RELEASE CANDIDATE COMMIT
+
+| Check | Scope | Status | Evidence / notes |
+| --- | --- | --- | --- |
+| `:app:testDebugUnitTest` | All JVM unit tests | NOT YET RUN | main agent to fill |
+| `BackupArchiveVerificationTest` | Full archive verification | NOT YET RUN | main agent to fill |
+| `RestoreJournalTest` | Journal phases | NOT YET RUN | main agent to fill |
+| `TrialSafetyTest` | Sample-only gates | NOT YET RUN | main agent to fill |
+| `AutofillMatchingTest` | Strict association rules | NOT YET RUN | main agent to fill |
+| `:app:assembleRelease` | Signed release APK | NOT YET RUN | main agent to fill |
+| Lint | Project lint | NOT YET RUN | main agent to fill |
+| Gitleaks history + worktree scan | Secret scan | NOT YET RUN | CI is authoritative; see SECURITY-SCANNING.md |
+| GitHub Actions unit-test run | CI | NOT YET RUN | confirm before tagging |
+
+`NOT YET RUN` means exactly that. This document does not claim green tests,
+a clean lint run, or a verified release build.
+
+## Checks that require a real device or emulator
+
+These cannot be proved by JVM unit tests. None of the 1.12.0 items below has
+been verified yet.
+
+Previously exercised on the Samsung SM-S942B (Android 17) test device in older
+releases: onboarding and recovery code, trial sample content / tour / countdown
+/ delete, hidden vault, decoy, recovery shares, imports, QR transfer, photo
+redaction, diagnostics, per-item biometric gate, lock / auto-lock, PDF tools and
+text indexing, skip-silence toggle, scanner auto-capture, and 480p video shrink
+with playback.
+
+Outstanding for 1.12.0:
+
+- Fresh-install restore from the welcome screen: verify → new password → new
+  recovery code confirmation, with a disposable archive.
+- Full verification UI: healthy report and a deliberately damaged copy of a
+  disposable archive.
+- Backup & recovery status panel: last backup, last full verification, size,
+  generic error banner, sample-only warning.
+- Interrupted restore: force-stop at `db_swapped` and `files_swapped`, then
+  confirm startup recovery finishes or rolls back (disposable vault only).
+- Auto-backup retention: only names verified for this vault are deleted.
+- Sample-only gates in the UI: no real data, import, share or autofill while the
+  public demo password is in force.
+- Autofill strict matching against a real app and a real saved website.
+- Erase only the disposable test vault afterwards and leave the app at welcome.
+
+Device notes: screenshot protection can make the phone display appear black in
+`screencap`; DeX may redirect `uiautomator dump` to the external display. Always
+re-check the resumed activity before trusting taps, and install test builds with
+`adb install -r`. Use `pm clear` only for disposable test data.

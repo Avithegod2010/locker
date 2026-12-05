@@ -2,11 +2,79 @@
 
 All notable changes to Locker are recorded here. Versions follow the release tags on GitHub.
 
-## Unreleased
+## Unreleased — 1.12.0
 
-- **Restore review** - after opening a `.locker` archive, the preview now lists the items that will be added, replaced, or removed instead of showing counts only. The full list is shown in a review dialog before Merge or Replace is committed; merge never removes current items.
-- **Themed icon** - Android 13+ monochrome adaptive icon (`ic_launcher_monochrome`) so Locker matches the system themed-icon treatment.
-- **Download verification** - Obtainium setup and a plain "verify your download" guide with the permanent signing certificate SHA-256, plus the same fingerprint in `SECURITY.md`.
+Version **1.12.0** (versionCode **14**) on the release-candidate branch. No
+1.12.0 release has been published. Automated results are recorded in
+[docs/TESTING.md](docs/TESTING.md); no on-device verification for 1.12.0 has
+been recorded.
+
+### Added
+
+- **Fresh-install restore from the welcome screen** — **Restore a vault** adopts
+  the archive's original master key, so items and files stay decryptable without
+  the old device, Keystore or biometrics. You choose a new vault password and
+  receive a new recovery code, which must be confirmed; the original recovery
+  code and paper shares are not in the backup.
+- **Full, read-only archive verification** — `BackupArchive.verify()` and
+  `BackupManager.verify()` authenticate every record, check the manifest,
+  record ids/duplicates, item references and file sizes, validate the end
+  checksum, and enforce resource limits. Available as **Verify backup**,
+  **Verify any .locker backup** and **Verify latest snapshot**. Header-only
+  `inspect()` is explicitly not verification.
+- **Recoverable restore** — encrypted staging, a non-sensitive
+  `RestoreJournal` (`staged` → `db_swapped` → `files_swapped` → `committed`),
+  the old vault kept aside, and startup recovery that finishes or reverses an
+  interrupted swap. Restore runs under a per-space mutex.
+- **Backup & recovery status** — last successful backup, last full verification,
+  size, destination and a generic error banner in **Backup & restore**.
+- **Sample-only safety gates** — a demo vault with only sample data cannot store
+  private items, import, share or use autofill, with a clear backup warning
+  while the public demo password is in force. No data is auto-deleted.
+- **Restore review** — after opening a `.locker` archive, the preview lists the
+  items that will be added, replaced, or removed instead of showing counts only.
+  The full list is shown in a review dialog before Merge or Replace is
+  committed; merge never removes current items.
+- **Themed icon** — Android 13+ monochrome adaptive icon
+  (`ic_launcher_monochrome`) so Locker matches the system themed-icon treatment.
+- **Download verification** — Obtainium setup and a plain "verify your download"
+  guide with the permanent signing certificate SHA-256, plus the same
+  fingerprint in `SECURITY.md`.
+
+### Changed
+
+- **Autofill matching is strict** — a saved website is offered only on an exact
+  host or exact reverse-DNS package match. Package-tail, parent-domain and
+  subdomain trust is removed, and no dataset is offered for an unverified or
+  local destination. Locked collections and biometric-gated items remain
+  excluded.
+- **Automatic backups verify before trusting a snapshot** — every daily snapshot
+  is fully verified, and only file names verified for this vault are eligible
+  for retention deletion.
+- **Documentation** — new recovery, backup-format, crypto, threat-model,
+  security-review, privacy, testing and known-limitations guides under `docs/`.
+
+### Fixed
+
+- **Interrupted restores** — a crash or force-stop during a restore is finished
+  or rolled back on the next launch instead of leaving a mix of old and new
+  database/files. Fresh-install failures discard the partial state.
+- **Failed guesses through alternate lock screens** are no longer free attempts
+  against the real vault's erase-after-N rule (see Security).
+
+### Security
+
+- **Constant-time verifier comparisons** — duress/decoy and hidden password
+  verifiers now use `MessageDigest.isEqual` rather than a short-circuiting
+  comparison.
+- **Failed-attempt accounting** — wrong guesses on the decoy, hidden and
+  per-collection lock paths increment one synchronously committed counter,
+  guarded by a mutex against concurrent guesses, with progressive backoff.
+- **Dependabot** — weekly grouped Gradle and GitHub Actions dependency updates.
+  Full-history Gitleaks and CI secret scanning were already present on main.
+
+No independent audit or external penetration test is claimed; see
+[docs/SECURITY-AUDIT.md](docs/SECURITY-AUDIT.md).
 
 ## 1.11.0
 

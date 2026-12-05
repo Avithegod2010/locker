@@ -83,7 +83,7 @@ published.
 
 - Path: `app/build/outputs/apk/release/app-release.apk` (not committed, not published)
 - Size: 62,461,805 bytes
-- APK SHA-256: `1b1e70f1256e604f133b5408c90f56226817ed5566711766743f4058d52f6216`
+- APK SHA-256: `69a8f50c89058725128a7203832181508f91252c48a087ac25e6b7e391ab2243`
 - Signing certificate SHA-256: `96fb04402dbea1109402e6755e1b1187f393d632f0835d4a790b0ad083420867`
   (verified with `apksigner verify --print-certs`; matches the permanent Locker fingerprint)
 - Permissions: INTERNET and ACCESS_NETWORK_STATE (optional, user-switched), REQUEST_INSTALL_PACKAGES (in-app update installer), USE_BIOMETRIC, CAMERA, RECORD_AUDIO, DETECT_SCREEN_RECORDING

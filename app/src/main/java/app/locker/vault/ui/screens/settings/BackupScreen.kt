@@ -48,11 +48,14 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.documentfile.provider.DocumentFile
 import app.locker.vault.core.Formatting
+import app.locker.vault.core.TrialSafety
 import app.locker.vault.data.BackupItemChange
 import app.locker.vault.data.BackupSummary
 import app.locker.vault.data.RestoreDiff
+import app.locker.vault.data.RestoreKind
 import app.locker.vault.data.RestoreMode
 import app.locker.vault.data.RestorePreview
+import app.locker.vault.data.RestoreRequest
 import app.locker.vault.ui.LocalAppContainer
 import app.locker.vault.ui.components.LockerTextField
 import app.locker.vault.ui.components.PrimaryButton
@@ -100,6 +103,7 @@ fun BackupScreen(onBack: () -> Unit) {
     var showVerifyBackup by remember { mutableStateOf(false) }
     var verifyBackupPassword by remember { mutableStateOf("") }
     var verifyingBackup by remember { mutableStateOf(false) }
+    var verifyAnyUri by remember { mutableStateOf<Uri?>(null) }
 
     val createLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/octet-stream")
@@ -139,6 +143,17 @@ fun BackupScreen(onBack: () -> Unit) {
         showRestorePassword = true
     }
 
+    val verifyAnyLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        app.session.endExternalActivity()
+        if (uri != null) {
+            verifyAnyUri = uri
+            verifyBackupPassword = ""
+            showVerifyBackup = true
+        }
+    }
+
     val treeLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
     ) { uri ->
@@ -162,6 +177,74 @@ fun BackupScreen(onBack: () -> Unit) {
             title = "Your backup never leaves your control",
             text = "Locker writes one encrypted .locker file to the destination you choose. There is no cloud account and the app cannot upload anything."
         )
+
+        SettingsSectionTitle("Backup & recovery status")
+        SettingsGroup {
+            SettingRow(
+                icon = Icons.Rounded.CheckCircle,
+                tint = BrandMint,
+                title = "Last successful backup",
+                subtitle = lastBackupLabel(settings.autoBackupLastAt),
+                value = if (settings.autoBackupLastSizeBytes > 0) {
+                    Formatting.bytes(settings.autoBackupLastSizeBytes)
+                } else "—",
+                onClick = {}
+            )
+            RowDivider()
+            SettingRow(
+                icon = Icons.Rounded.CheckCircle,
+                tint = BrandMint,
+                title = "Last full verification",
+                subtitle = if (settings.autoBackupLastVerifiedAt <= 0) {
+                    "None yet"
+                } else {
+                    "Verified ${SimpleDateFormat("d MMM yyyy, HH:mm", Locale.getDefault()).format(Date(settings.autoBackupLastVerifiedAt))}"
+                },
+                value = if (settings.autoBackupLastVerifiedAt > 0) "OK" else "—",
+                onClick = {}
+            )
+            RowDivider()
+            SettingRow(
+                icon = Icons.Rounded.CloudOff,
+                tint = BrandBlue,
+                title = "Backup destination",
+                subtitle = "Automatic snapshots stay on this device.",
+                value = if (settings.autoBackupTreeUri.isBlank()) "Not configured" else "Selected",
+                onClick = {}
+            )
+            RowDivider()
+            SettingRow(
+                icon = Icons.Rounded.CheckCircle,
+                tint = BrandViolet,
+                title = "Verify any .locker backup",
+                subtitle = "Full read-only check: tags, checksum, records and files.",
+                value = "Run",
+                onClick = {
+                    app.session.beginExternalActivity()
+                    verifyAnyLauncher.launch(arrayOf("*/*"))
+                }
+            )
+        }
+        if (settings.autoBackupLastError.isNotBlank()) {
+            Spacer(Modifier.height(10.dp))
+            InfoBanner(
+                icon = Icons.Rounded.Warning,
+                tint = MaterialTheme.colorScheme.error,
+                title = "A backup needs attention",
+                text = "Last automatic backup problem: ${settings.autoBackupLastError}. " +
+                    "Keep a verified copy elsewhere before relying on it."
+            )
+        }
+        if (app.isSampleOnly) {
+            Spacer(Modifier.height(10.dp))
+            InfoBanner(
+                icon = Icons.Rounded.Warning,
+                tint = MaterialTheme.colorScheme.error,
+                title = "Sample-only vault",
+                text = TrialSafety.publicPasswordBackupWarning(true)
+                    ?: "Set a personal password before backing up private data."
+            )
+        }
 
         SettingsSectionTitle("Create")
         SettingsGroup {
@@ -295,11 +378,11 @@ fun BackupScreen(onBack: () -> Unit) {
                 onDismissRequest = { if (!verifyingBackup) showVerifyBackup = false },
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                 shape = RoundedCornerShape(28.dp),
-                title = { Text("Verify latest snapshot") },
+                title = { Text(if (verifyAnyUri != null) "Verify backup" else "Verify latest snapshot") },
                 text = {
                     Column {
                         Text(
-                            "Enter the backup password (usually your vault password). The newest automatic archive is decrypted and checked; the vault is not modified.",
+                            "Enter the backup password. Every record is decrypted and authenticated, the checksum is checked, and the vault is not modified.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -323,7 +406,7 @@ fun BackupScreen(onBack: () -> Unit) {
                             verifyBackupPassword = ""
                             verifyingBackup = true
                             scope.launch {
-                                val latest = withContext(Dispatchers.IO) {
+                                val target = verifyAnyUri ?: withContext(Dispatchers.IO) {
                                     runCatching {
                                         DocumentFile.fromTreeUri(
                                             context,
@@ -335,9 +418,11 @@ fun BackupScreen(onBack: () -> Unit) {
                                                     it.name?.startsWith("Locker-backup-") == true
                                             }
                                             ?.maxByOrNull { it.name.orEmpty() }
+                                            ?.uri
                                     }.getOrNull()
                                 }
-                                if (latest == null) {
+                                verifyAnyUri = null
+                                if (target == null) {
                                     verifyingBackup = false
                                     showVerifyBackup = false
                                     android.widget.Toast.makeText(
@@ -348,17 +433,21 @@ fun BackupScreen(onBack: () -> Unit) {
                                     return@launch
                                 }
                                 val result = withContext(Dispatchers.IO) {
-                                    app.backupManager.inspect(
-                                        latest.uri,
-                                        password.toCharArray()
-                                    )
+                                    app.backupManager.verify(target, password.toCharArray())
                                 }
                                 verifyingBackup = false
                                 showVerifyBackup = false
                                 android.widget.Toast.makeText(
                                     context,
                                     result.fold(
-                                        { "Snapshot verified · ${it.itemCount} items" },
+                                        { report ->
+                                            if (report.isHealthy) {
+                                                "Verified · ${report.itemCount} items · " +
+                                                    "${report.fileCount} file records"
+                                            } else {
+                                                "FAILED · ${report.issues.size} problem(s) found"
+                                            }
+                                        },
                                         { it.message ?: "Verification failed" }
                                     ),
                                     android.widget.Toast.LENGTH_LONG
@@ -581,13 +670,27 @@ private fun performRestore(
         return
     }
     app.appScope.launch {
-        val result = app.backupManager.restore(
-            uri = uri,
-            password = password.toCharArray(),
-            mode = mode,
-            onProgress = onProgress
-        )
-        result.onSuccess(onDone).onFailure { onError(it.message ?: "Could not restore backup") }
+        val kind = if (mode == RestoreMode.REPLACE) {
+            RestoreKind.SAME_VAULT_REPLACE
+        } else {
+            RestoreKind.SAME_VAULT_MERGE
+        }
+        val passwordCopy = password.toCharArray()
+        val result = try {
+            app.restoreCoordinator.restore(RestoreRequest(uri, passwordCopy, kind))
+        } finally {
+            passwordCopy.fill('\u0000')
+        }
+        result.onSuccess { summary ->
+            onDone(
+                BackupSummary(
+                    itemsRestored = summary.itemsRestored,
+                    collectionsRestored = summary.collectionsRestored,
+                    filesRestored = summary.filesRestored,
+                    replaced = mode == RestoreMode.REPLACE
+                )
+            )
+        }.onFailure { onError(it.message ?: "Could not restore backup") }
     }
 }
 

@@ -293,6 +293,9 @@ class EncryptedFileStore(context: Context, dirName: String = "vault") {
         }
     }
 
+    /** Directory holding the encrypted blobs. Exposed for staged, recoverable restores. */
+    fun vaultDirectory(): File = vaultDir
+
     fun rawFile(itemId: String): File = encryptedFile(itemId)
 
     fun rawThumbnail(itemId: String): File = thumbnailFile(itemId)
@@ -307,10 +310,14 @@ class EncryptedFileStore(context: Context, dirName: String = "vault") {
 
     private fun writeRaw(target: File, input: InputStream) {
         val temp = File(target.parentFile, "${target.name}.restore.tmp")
-        temp.outputStream().use { output -> input.copyTo(output) }
-        if (!temp.renameTo(target)) {
-            temp.copyTo(target, overwrite = true)
-            temp.delete()
+        try {
+            temp.outputStream().use { output -> input.copyTo(output) }
+            if (!temp.renameTo(target)) {
+                temp.copyTo(target, overwrite = true)
+            }
+        } finally {
+            // No partial encrypted blob may survive a cancelled write.
+            if (temp.exists()) runCatching { temp.delete() }
         }
     }
 
@@ -321,7 +328,7 @@ class EncryptedFileStore(context: Context, dirName: String = "vault") {
     }
 
     fun clearShareCacheFor(itemId: String) {
-        shareDir.listFiles { file -> file.name.startsWith("${itemId}_") }?.forEach { file ->
+        shareDir.listFiles { file -> file.name.startsWith("${safeName(itemId)}_") }?.forEach { file ->
             runCatching { file.delete() }
         }
     }
@@ -349,8 +356,12 @@ class EncryptedFileStore(context: Context, dirName: String = "vault") {
         return File(dir, "capture_${System.currentTimeMillis()}.jpg")
     }
 
-    private fun encryptedFile(itemId: String) = File(vaultDir, "$itemId.bin")
-    private fun thumbnailFile(itemId: String) = File(vaultDir, "$itemId.thumb")
+    // Ids are UUIDs in normal use. Sanitising here is defence in depth: a restored or imported
+    // id must never be able to escape the vault directory through a path separator.
+    private fun safeName(id: String): String = id.replace(Regex("[^A-Za-z0-9_-]"), "_")
+
+    private fun encryptedFile(itemId: String) = File(vaultDir, "${safeName(itemId)}.bin")
+    private fun thumbnailFile(itemId: String) = File(vaultDir, "${safeName(itemId)}.thumb")
 
     private fun unwrapFileKey(masterKey: ByteArray, item: VaultItem): ByteArray? {
         val wrapped = item.wrappedFileKey?.let(Crypto::b64decode) ?: return null

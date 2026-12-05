@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import java.io.File
 
 data class ItemRow(
     val id: String,
@@ -269,6 +270,14 @@ class VaultDb(
         writableDatabase.insertWithOnConflict(
             "profile", null, values, SQLiteDatabase.CONFLICT_REPLACE
         )
+    }
+
+    fun closeDatabase() {
+        close()
+        val parent = databaseFile().parentFile
+        listOf("-wal", "-shm").forEach { suffix ->
+            File(parent, "$databaseName$suffix").takeIf { it.exists() }?.delete()
+        }
     }
 
     fun wipeAndClose() {

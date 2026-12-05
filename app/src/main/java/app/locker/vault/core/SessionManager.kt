@@ -125,6 +125,26 @@ class SessionManager(
         }
     }
 
+    /**
+     * Enters the unlocked state for a vault whose key material was just adopted from a verified
+     * backup. Used only by the fresh-install restore flow: the master key is the one that was
+     * wrapped inside the archive, never a newly generated one.
+     */
+    fun adoptRestoredVault(masterKey: ByteArray, recoveryCode: String): UnlockResult {
+        if (masterKey.size != Crypto.MASTER_KEY_BYTES) {
+            Crypto.wipe(masterKey)
+            return UnlockResult.Failure("Restored vault key is invalid")
+        }
+        lockEpoch++
+        this.masterKey?.fill(0)
+        this.masterKey = masterKey
+        failedAttempts = 0
+        preferences.setFailedAttempts(0, failureScope)
+        _pendingRecoveryCode.value = recoveryCode
+        _state.value = SessionState.RECOVERY
+        return UnlockResult.Success
+    }
+
     suspend fun unlockWithPassword(password: CharArray): UnlockResult = withContext(Dispatchers.Default) {
         val epoch = lockEpoch
         val attempt = bumpAttempt()

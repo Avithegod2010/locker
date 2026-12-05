@@ -27,6 +27,7 @@ import app.locker.vault.core.TamperGuard
 import app.locker.vault.core.UnlockResult
 import app.locker.vault.data.BackupManager
 import app.locker.vault.data.EncryptedFileStore
+import app.locker.vault.data.RestoreCoordinator
 import app.locker.vault.data.TrialContent
 import app.locker.vault.data.VaultDb
 import app.locker.vault.data.VaultRepository
@@ -39,6 +40,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -77,18 +80,32 @@ class VaultSpace(
         session = session,
         preferences = preferences
     )
+    /** One restore, backup or wipe per space at a time. */
+    val restoreMutex = Mutex()
+
     val backupManager = BackupManager(
         context = appContext,
         db = database,
         files = fileStore,
         repository = repository,
-        session = session
+        session = session,
+        operationMutex = restoreMutex
     )
     val autoBackup = AutoBackupRunner(
         context = appContext,
         preferences = preferences,
         backupManager = backupManager,
         session = session
+    )
+
+    val restoreCoordinator = RestoreCoordinator(
+        context = appContext,
+        db = database,
+        files = fileStore,
+        repository = repository,
+        session = session,
+        keyMaterialStore = keyMaterialStore,
+        operationMutex = restoreMutex
     )
 
     /**
@@ -179,6 +196,11 @@ class AppContainer(context: Context) {
     val isDecoyActive: Boolean get() = _activeSpace.value.id == DECOY_ID
     val isHiddenActive: Boolean get() = _activeSpace.value.id == HIDDEN_ID
 
+    /** True while the sample-only trial is still protected by the public demonstration password. */
+    val isSampleOnly: Boolean
+        get() = !isDecoyActive && !isHiddenActive &&
+            preferences.settings.value.trialVault && preferences.settings.value.trialSampleOnly
+
     // The UI reads these delegates, so every screen follows the active space.
     val session: SessionManager get() = _activeSpace.value.session
     val keyMaterialStore: KeyMaterialStore get() = _activeSpace.value.keyMaterialStore
@@ -187,6 +209,7 @@ class AppContainer(context: Context) {
     val repository: VaultRepository get() = _activeSpace.value.repository
     val backupManager: BackupManager get() = _activeSpace.value.backupManager
     val autoBackup: AutoBackupRunner get() = _activeSpace.value.autoBackup
+    val restoreCoordinator: RestoreCoordinator get() = _activeSpace.value.restoreCoordinator
 
     /** Session-scoped unlock set for locked collections; see [CollectionLocks]. */
     val unlockedCollections: StateFlow<Set<String>>
@@ -202,6 +225,12 @@ class AppContainer(context: Context) {
 
     init {
         mainSpace.session.onWipeRequired = { wipeVault() }
+        // A restore can be interrupted by process death. Finish or reverse it before any
+        // screen reads vault data; the main space is the only one that accepts restores.
+        appScope.launch(Dispatchers.IO) {
+            clearSensitiveCaches()
+            runCatching { mainSpace.restoreCoordinator.recoverIfNeeded() }
+        }
     }
 
     private fun createSpace(
@@ -380,7 +409,8 @@ class AppContainer(context: Context) {
                     salt + password.concatToString().toByteArray(Charsets.UTF_8)
                 )
                 try {
-                    actual.contentEquals(expected)
+                    // Constant-time: contentEquals short-circuits on the first differing byte.
+                    java.security.MessageDigest.isEqual(actual, expected)
                 } finally {
                     Crypto.wipe(actual)
                 }
@@ -392,7 +422,7 @@ class AppContainer(context: Context) {
                     Crypto.wipe(key)
                 }
                 try {
-                    actual.contentEquals(expected)
+                    java.security.MessageDigest.isEqual(actual, expected)
                 } finally {
                     Crypto.wipe(actual)
                 }
@@ -529,7 +559,7 @@ class AppContainer(context: Context) {
     }
 
     /** Full wipe: both vaults, biometric key, preferences, and in-memory state. */
-    suspend fun wipeVault() {
+    suspend fun wipeVault() = mainSpace.restoreMutex.withLock {
         mainSpace.wipeData()
         decoySpace?.wipeData()
         hiddenSpace?.wipeData()

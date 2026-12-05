@@ -49,6 +49,16 @@ data class AppSettings(
     val autoBackupTreeUri: String = "",
     val autoBackupKeep: Int = 5,
     val autoBackupLastAt: Long = 0L,
+    /** Last backup that passed *full* verification, not just a header read. */
+    val autoBackupLastVerifiedAt: Long = 0L,
+    val autoBackupLastSizeBytes: Long = 0L,
+    /** Generic failure category only; never a path, item title, password or recovery code. */
+    val autoBackupLastError: String = "",
+    val autoBackupFailureCount: Int = 0,
+    /** Names of snapshots verified for this vault; retention never deletes anything else. */
+    val autoBackupVerifiedNames: Set<String> = emptySet(),
+    /** True while the sample-only trial vault is still protected by the public password. */
+    val trialSampleOnly: Boolean = false,
     val duressSalt: String = "",
     val duressVerifier: String = "",
     val duressFastVerifier: Boolean = false,
@@ -111,6 +121,13 @@ class AppPreferences(context: Context) {
         autoBackupTreeUri = prefs.getString("auto_backup_tree", null).orEmpty(),
         autoBackupKeep = prefs.getInt("auto_backup_keep", 5),
         autoBackupLastAt = prefs.getLong("auto_backup_last_at", 0L),
+        autoBackupLastVerifiedAt = prefs.getLong("auto_backup_last_verified_at", 0L),
+        autoBackupLastSizeBytes = prefs.getLong("auto_backup_last_size", 0L),
+        autoBackupLastError = prefs.getString("auto_backup_last_error", null).orEmpty(),
+        autoBackupFailureCount = prefs.getInt("auto_backup_failure_count", 0),
+        autoBackupVerifiedNames = prefs.getStringSet("auto_backup_verified_names", emptySet())
+            ?: emptySet(),
+        trialSampleOnly = prefs.getBoolean("trial_sample_only", false),
         duressSalt = prefs.getString("duress_salt", null).orEmpty(),
         duressVerifier = prefs.getString("duress_verifier", null).orEmpty(),
         duressFastVerifier = prefs.getBoolean("duress_fast_verifier", false),
@@ -167,6 +184,34 @@ class AppPreferences(context: Context) {
     fun setAutoBackupKeep(value: Int) = update { putInt("auto_backup_keep", value.coerceIn(2, 20)) }
     fun setAutoBackupLastAt(value: Long) = update { putLong("auto_backup_last_at", value) }
 
+    fun recordVerifiedBackup(name: String, sizeBytes: Long, at: Long) {
+        val current = HashSet(prefs.getStringSet("auto_backup_verified_names", emptySet()) ?: emptySet())
+        current.add(name)
+        update {
+            putLong("auto_backup_last_verified_at", at)
+            putLong("auto_backup_last_size", sizeBytes)
+            putString("auto_backup_last_error", "")
+            putInt("auto_backup_failure_count", 0)
+            putStringSet("auto_backup_verified_names", current)
+        }
+    }
+
+    fun recordBackupFailure(genericError: String) {
+        val count = prefs.getInt("auto_backup_failure_count", 0) + 1
+        update {
+            putString("auto_backup_last_error", genericError.take(160))
+            putInt("auto_backup_failure_count", count)
+        }
+    }
+
+    fun forgetVerifiedBackup(name: String) {
+        val current = HashSet(prefs.getStringSet("auto_backup_verified_names", emptySet()) ?: emptySet())
+        current.remove(name)
+        update { putStringSet("auto_backup_verified_names", current) }
+    }
+
+    fun setTrialSampleOnly(value: Boolean) = update { putBoolean("trial_sample_only", value) }
+
     fun setDuressCredentials(salt: String, verifier: String) = update {
         putString("duress_salt", salt)
         putString("duress_verifier", verifier)
@@ -196,6 +241,7 @@ class AppPreferences(context: Context) {
         putBoolean("trial_vault", false)
         putLong("trial_started_at", 0L)
         putBoolean("trial_tour_seen", false)
+        putBoolean("trial_sample_only", false)
     }
 
     fun setLegacyVideosMigrated(value: Boolean) =

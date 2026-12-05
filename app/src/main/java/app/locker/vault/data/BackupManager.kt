@@ -5,6 +5,8 @@ import android.net.Uri
 import app.locker.vault.core.Crypto
 import app.locker.vault.core.SessionManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -71,7 +73,9 @@ class BackupManager(
     private val db: VaultDb,
     private val files: EncryptedFileStore,
     private val repository: VaultRepository,
-    private val session: SessionManager
+    private val session: SessionManager,
+    /** Shared with restore and wipe so these operations cannot interleave. */
+    private val operationMutex: Mutex = Mutex()
 ) {
     private val appContext = context.applicationContext
     private val resolver = appContext.contentResolver
@@ -80,7 +84,8 @@ class BackupManager(
         uri: Uri,
         password: CharArray,
         onProgress: (Float) -> Unit = {}
-    ): Result<BackupPreview> = withContext(Dispatchers.IO) {
+    ): Result<BackupPreview> = operationMutex.withLock {
+        withContext(Dispatchers.IO) {
         runCatching {
             if (password.size < 10) error("Use at least 10 characters for the backup password")
             val master = session.requireMasterKey()
@@ -188,6 +193,7 @@ class BackupManager(
                 Crypto.wipe(master, derived, backupKey)
             }
         }
+        }
     }
 
     suspend fun inspect(
@@ -218,6 +224,32 @@ class BackupManager(
                 }
             }
         }
+    }
+
+    /**
+     * Full, read-only integrity check. Unlike [inspect] this decrypts and authenticates every
+     * record, checks the archive checksum, validates record ids, counts, payload references and
+     * file sizes, and applies resource limits. Nothing in the vault is modified.
+     */
+    suspend fun verify(
+        uri: Uri,
+        password: CharArray
+    ): Result<BackupArchive.VerificationReport> = withContext(Dispatchers.IO) {
+        runCatching {
+            val input = resolver.openInputStream(uri)
+                ?: error("Could not open the backup")
+            input.use { BackupArchive.verify(it, password) }
+        }
+    }
+
+    /** Best-effort size for status display; -1 when the provider does not report it. */
+    fun sizeOf(uri: Uri): Long = try {
+        resolver.query(uri, arrayOf(android.provider.OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+            val index = cursor.getColumnIndex(android.provider.OpenableColumns.SIZE)
+            if (index >= 0 && cursor.moveToFirst() && !cursor.isNull(index)) cursor.getLong(index) else -1L
+        } ?: -1L
+    } catch (_: Exception) {
+        -1L
     }
 
     /**

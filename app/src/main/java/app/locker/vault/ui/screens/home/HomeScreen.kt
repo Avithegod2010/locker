@@ -108,6 +108,7 @@ import androidx.navigation.NavController
 import app.locker.vault.core.CollectionLocks
 import app.locker.vault.core.SharedContent
 import app.locker.vault.core.SortMode
+import app.locker.vault.core.TrialSafety
 import app.locker.vault.core.TrialWindow
 import app.locker.vault.data.VaultCollection
 import app.locker.vault.data.VaultItem
@@ -340,6 +341,14 @@ fun HomeScreen(navController: NavController) {
                     if (settings.tamperDetected) {
                         TamperWarningBanner(
                             onDismiss = { app.preferences.setTamperDetected(false) }
+                        )
+                    }
+
+                    if (app.isSampleOnly && !app.isDecoyActive && !app.isHiddenActive) {
+                        SampleOnlyBanner(
+                            warning = TrialSafety.publicPasswordBackupWarning(true),
+                            guidance = TrialSafety.migrationPrompt(true),
+                            onSetPassword = { navController.navigate(Routes.SECURITY) }
                         )
                     }
 
@@ -593,8 +602,19 @@ fun HomeScreen(navController: NavController) {
             onDismiss = { showAddSheet = false },
             onSelect = { kind ->
                 when (kind) {
-                    AddKind.PHOTO -> navController.navigate(Routes.IMPORT_PHOTO)
-                    AddKind.FILE -> navController.navigate(Routes.IMPORT_FILE)
+                    AddKind.PHOTO, AddKind.FILE -> {
+                        if (app.isSampleOnly) {
+                            android.widget.Toast.makeText(
+                                context,
+                                "Set a personal password before importing private files",
+                                android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                        } else {
+                            navController.navigate(
+                                if (kind == AddKind.PHOTO) Routes.IMPORT_PHOTO else Routes.IMPORT_FILE
+                            )
+                        }
+                    }
                     AddKind.NOTE -> navController.navigate(Routes.new(VaultType.NOTE))
                     AddKind.THING -> navController.navigate(Routes.new(VaultType.THING))
                     AddKind.SECRET -> navController.navigate(Routes.new(VaultType.SECRET))
@@ -682,7 +702,10 @@ fun HomeScreen(navController: NavController) {
         )
     }
 
-    pendingShare?.let { content ->
+    if (app.isSampleOnly && pendingShare != null) {
+        LaunchedEffect(Unit) { app.pendingShare.value = null }
+    }
+    pendingShare?.takeIf { !app.isSampleOnly }?.let { content ->
         ShareInboxDialog(
             content = content,
             onDismiss = { app.pendingShare.value = null },
@@ -1569,6 +1592,34 @@ private fun BulkTagDialog(
             TextButton(onClick = onDismiss) { Text("Cancel") }
         }
     )
+}
+
+@Composable
+private fun SampleOnlyBanner(
+    warning: String?,
+    guidance: String?,
+    onSetPassword: () -> Unit
+) {
+    LockerCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+    ) {
+        Text(
+            "DEMO MODE · sample data only",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.error
+        )
+        Spacer(Modifier.height(6.dp))
+        if (warning != null) {
+            Text(warning, style = MaterialTheme.typography.bodySmall)
+        }
+        if (guidance != null) {
+            Spacer(Modifier.height(6.dp))
+            Text(guidance, style = MaterialTheme.typography.bodySmall)
+        }
+        TextButton(onClick = onSetPassword) { Text("Set a personal password") }
+    }
 }
 
 @Composable

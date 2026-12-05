@@ -15,6 +15,7 @@ import android.view.autofill.AutofillValue
 import android.widget.RemoteViews
 import app.locker.vault.LockerApp
 import app.locker.vault.R
+import app.locker.vault.core.AutofillMatching
 import app.locker.vault.core.SessionState
 import app.locker.vault.core.CollectionLocks
 import app.locker.vault.data.VaultItem
@@ -33,7 +34,7 @@ class LockerAutofillService : AutofillService() {
         callback: FillCallback
     ) {
         val container = (application as LockerApp).container
-        if (container.session.state.value != SessionState.UNLOCKED) {
+        if (container.session.state.value != SessionState.UNLOCKED || container.isSampleOnly) {
             callback.onSuccess(null)
             return
         }
@@ -96,7 +97,7 @@ class LockerAutofillService : AutofillService() {
 
     override fun onSaveRequest(request: SaveRequest, callback: SaveCallback) {
         val container = (application as LockerApp).container
-        if (container.session.state.value != SessionState.UNLOCKED) {
+        if (container.session.state.value != SessionState.UNLOCKED || container.isSampleOnly) {
             callback.onSuccess()
             return
         }
@@ -196,30 +197,7 @@ class LockerAutofillService : AutofillService() {
         return AutofillFields(usernameId, passwordId, usernameNode, passwordNode)
     }
 
-    private fun matches(item: VaultItem, packageName: String, domain: String): Boolean {
-        val website = normalizeHost(item.website)
-        if (website.isBlank()) return false
-        val packageLower = packageName.lowercase(Locale.US)
-        val domainLower = normalizeHost(domain)
-        if (website == packageLower) return true
-        if (domainLower.isNotBlank()) {
-            if (website == domainLower) return true
-            if (website.endsWith(".$domainLower")) return true
-            // A login saved for a subdomain should still match its parent site.
-            if (domainLower.endsWith(".$website")) return true
-        }
-        // App package names often end with the service name (com.example.spotify).
-        val packageTail = packageLower.substringAfterLast('.')
-        return packageTail.length >= 4 && website == packageTail
-    }
-
-    private fun normalizeHost(raw: String): String =
-        raw.trim().lowercase(Locale.US)
-            .removePrefix("https://")
-            .removePrefix("http://")
-            .removePrefix("www.")
-            .substringBefore('/')
-            .substringBefore('?')
-            .substringBefore('#')
-            .substringBefore(':')
+    private fun matches(item: VaultItem, packageName: String, domain: String): Boolean =
+        AutofillMatching.matches(item.website, packageName) ||
+            AutofillMatching.matches(domain, packageName)
 }

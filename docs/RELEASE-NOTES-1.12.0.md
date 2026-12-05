@@ -82,8 +82,8 @@ published.
 ## Release-candidate artifact
 
 - Path: `app/build/outputs/apk/release/app-release.apk` (not committed, not published)
-- Size: 62,428,937 bytes
-- APK SHA-256: `cbe5a9a520e92407a8d3c519fcc42a054b716b24bfac2e5d89d8e36ffea92704`
+- Size: 62,461,805 bytes
+- APK SHA-256: `1b1e70f1256e604f133b5408c90f56226817ed5566711766743f4058d52f6216`
 - Signing certificate SHA-256: `96fb04402dbea1109402e6755e1b1187f393d632f0835d4a790b0ad083420867`
   (verified with `apksigner verify --print-certs`; matches the permanent Locker fingerprint)
 - Permissions: INTERNET and ACCESS_NETWORK_STATE (optional, user-switched), REQUEST_INSTALL_PACKAGES (in-app update installer), USE_BIOMETRIC, CAMERA, RECORD_AUDIO, DETECT_SCREEN_RECORDING

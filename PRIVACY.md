@@ -67,7 +67,13 @@ promise it on Android.
 ## Your controls
 
 You choose the vault password and recovery code, the backup password, the
-backup destination, and when to delete archives or clear diagnostics. A typed
-confirmation is required for a full wipe, and you can erase the trial vault from
+backup destination, and **whether the app may use the network at all**. The
+Internet switch is on the home screen and in **Updates**; turning it off stops
+update checks, downloads and cloud backup from running. A typed confirmation is
+required for a full wipe, and you can erase the trial vault from
 **Security → Danger zone**. See [docs/RECOVERY.md](docs/RECOVERY.md) for what a
 backup can and cannot restore.
+
+Note that the switch is an **app-level control**, not an Android permission
+revocation: the OS permission remains declared so the optional features can work
+when you enable them.

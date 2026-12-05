@@ -65,5 +65,12 @@ published.
   restore, wrong backup password, hidden/decoy isolation and trial migration.
 - Obtain explicit approval before publishing, tagging, merging or closing issue #6.
 
-APK SHA-256: pending release-candidate build.
-Signing certificate SHA-256: `96fb04402dbea1109402e6755e1b1187f393d632f0835d4a790b0ad083420867`.
+## Release-candidate artifact
+
+- Path: `app/build/outputs/apk/release/app-release.apk` (not committed, not published)
+- Size: 62,412,553 bytes
+- APK SHA-256: `d32acbf01c1ef815b7a62ccbf44f3d76439624861a60fbd1fbd08ff2d909cfac`
+- Signing certificate SHA-256: `96fb04402dbea1109402e6755e1b1187f393d632f0835d4a790b0ad083420867`
+  (verified with `apksigner verify --print-certs`; matches the permanent Locker fingerprint)
+- Permissions: USE_BIOMETRIC, CAMERA, RECORD_AUDIO, DETECT_SCREEN_RECORDING only — no INTERNET
+- R8 remains disabled on this host; CI can opt in with `-PlockerMinifyRelease=true`.

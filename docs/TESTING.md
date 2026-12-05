@@ -76,7 +76,7 @@ export ANDROID_HOME=/path/to/android-sdk
 | `TrialSafetyTest` | Sample-only gates | PASS | 7 tests |
 | `AutofillMatchingTest` | Strict association rules | PASS | 12 tests |
 | `:app:assembleRelease` | Signed release APK | PASS | `build-release-rc.log` exit 0; 62,412,553 bytes; SHA-256 `d32acbf0...cfac`; signing certificate matches the permanent fingerprint; no INTERNET permission |
-| Lint | Project lint | PENDING | not yet executed locally; CI now runs `lintDebug` |
+| Lint | Project lint | PASS (warnings) | `build-lint.log` exit 0; `lint-results-debug.txt` has 51 warnings, 0 errors. CI now runs the same task. |
 | Gitleaks history + worktree scan | Secret scan | NOT RUN LOCALLY | pre-commit hook reported "no leaks found" on each commit; CI is authoritative |
 | GitHub Actions unit-test run | CI | NOT VERIFIED | branch not pushed; check before tagging |
 

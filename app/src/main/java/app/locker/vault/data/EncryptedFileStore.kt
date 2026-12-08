@@ -22,6 +22,9 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.security.MessageDigest
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.roundToInt
 
 data class PickedFileInfo(
     val displayName: String,
@@ -33,7 +36,23 @@ data class ImportedFile(
     val sizeBytes: Long,
     val wrappedFileKey: String,
     val hasThumbnail: Boolean,
-    val contentHash: String
+    val contentHash: String,
+    /** Capture date read before EXIF was stripped; 0 when the source had none. */
+    val takenAt: Long = 0L,
+    val width: Int = 0,
+    val height: Int = 0,
+    val durationMs: Long = 0L,
+    /** Camera, exposure, GPS and codec facts read before the metadata block is removed. */
+    val details: Map<String, String> = emptyMap()
+)
+
+/** Media facts that must survive EXIF sanitising. */
+private data class MediaMetadata(
+    val takenAt: Long = 0L,
+    val width: Int = 0,
+    val height: Int = 0,
+    val durationMs: Long = 0L,
+    val details: Map<String, String> = emptyMap()
 )
 
 /**
@@ -50,6 +69,14 @@ class EncryptedFileStore(context: Context, dirName: String = "vault") {
     private val vaultDir = File(appContext.filesDir, dirName).apply { mkdirs() }
     private val shareDir = File(appContext.cacheDir, "share").apply { mkdirs() }
     private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /**
+     * Live streaming readers. Locking the vault closes every one of them immediately, so a
+     * player or renderer that keeps a reference cannot read a single further chunk.
+     */
+    private val activeReaders: MutableSet<EncryptedFileReader> = Collections.newSetFromMap(
+        ConcurrentHashMap<EncryptedFileReader, Boolean>()
+    )
 
     fun describe(uri: Uri): PickedFileInfo {
         var name: String? = null
@@ -91,6 +118,9 @@ class EncryptedFileStore(context: Context, dirName: String = "vault") {
         var hash = ""
         var sanitized: File? = null
         try {
+            // Read capture date and dimensions before sanitizeImage strips the EXIF block.
+            val metadata = runCatching { readMediaMetadata(uri, mimeType) }
+                .getOrDefault(MediaMetadata())
             val source: Uri = if (mimeType.startsWith("image/")) {
                 val sanitizedFile = sanitizeImage(uri)
                 sanitized = sanitizedFile
@@ -142,7 +172,12 @@ class EncryptedFileStore(context: Context, dirName: String = "vault") {
                 sizeBytes = size,
                 wrappedFileKey = Crypto.b64encode(wrapped),
                 hasThumbnail = hasThumb,
-                contentHash = hash
+                contentHash = hash,
+                takenAt = metadata.takenAt,
+                width = metadata.width,
+                height = metadata.height,
+                durationMs = metadata.durationMs,
+                details = metadata.details
             )
         } catch (t: Throwable) {
             temp.delete()
@@ -226,8 +261,39 @@ class EncryptedFileStore(context: Context, dirName: String = "vault") {
     }
 
     /**
-     * Decrypts a file into the app cache so it can be handed to an external viewer or the
-     * share sheet. The cache is wiped whenever the vault locks.
+     * Opens an authenticated random-access reader for internal playback/viewing. No plaintext
+     * is ever written to disk. The caller owns the reader and must close it; locking the vault
+     * closes every live reader as well.
+     */
+    fun openReader(masterKey: ByteArray, item: VaultItem, thumbnail: Boolean = false): EncryptedFileReader? {
+        val target = if (thumbnail) thumbnailFile(item.id) else encryptedFile(item.id)
+        if (!target.exists()) return null
+        val fileKey = unwrapFileKey(masterKey, item) ?: return null
+        return try {
+            EncryptedFileReader.open(
+                file = target,
+                fileKey = fileKey,
+                itemId = item.id,
+                kind = if (thumbnail) KIND_THUMB else KIND_FILE,
+                expectedSize = if (thumbnail) -1L else item.sizeBytes,
+                onClosed = { reader -> activeReaders.remove(reader) }
+            ).also { activeReaders.add(it) }
+        } catch (t: Throwable) {
+            Crypto.wipe(fileKey)
+            throw t
+        }
+    }
+
+    /** Closes every live reader. Called on lock, wipe and restore. */
+    fun closeActiveReaders() {
+        activeReaders.toList().forEach { runCatching { it.close() } }
+        activeReaders.clear()
+    }
+
+    /**
+     * Decrypts a file into the app cache **only** for an explicit external action: the share
+     * sheet, "export a copy", or an on-demand PDF tool. Internal viewers never call this.
+     * The cache is wiped whenever the vault locks.
      */
     suspend fun decryptToShareCache(
         masterKey: ByteArray,
@@ -293,9 +359,8 @@ class EncryptedFileStore(context: Context, dirName: String = "vault") {
         }
     }
 
-    fun cachedThumbnailPathExists(itemId: String): Boolean = thumbnailFile(itemId).exists()
-
-    fun cachedFileExists(itemId: String): Boolean = encryptedFile(itemId).exists()
+    /** Directory holding the encrypted blobs. Exposed for staged, recoverable restores. */
+    fun vaultDirectory(): File = vaultDir
 
     fun rawFile(itemId: String): File = encryptedFile(itemId)
 
@@ -311,10 +376,14 @@ class EncryptedFileStore(context: Context, dirName: String = "vault") {
 
     private fun writeRaw(target: File, input: InputStream) {
         val temp = File(target.parentFile, "${target.name}.restore.tmp")
-        temp.outputStream().use { output -> input.copyTo(output) }
-        if (!temp.renameTo(target)) {
-            temp.copyTo(target, overwrite = true)
-            temp.delete()
+        try {
+            temp.outputStream().use { output -> input.copyTo(output) }
+            if (!temp.renameTo(target)) {
+                temp.copyTo(target, overwrite = true)
+            }
+        } finally {
+            // No partial encrypted blob may survive a cancelled write.
+            if (temp.exists()) runCatching { temp.delete() }
         }
     }
 
@@ -325,7 +394,7 @@ class EncryptedFileStore(context: Context, dirName: String = "vault") {
     }
 
     fun clearShareCacheFor(itemId: String) {
-        shareDir.listFiles { file -> file.name.startsWith("${itemId}_") }?.forEach { file ->
+        shareDir.listFiles { file -> file.name.startsWith("${safeName(itemId)}_") }?.forEach { file ->
             runCatching { file.delete() }
         }
     }
@@ -343,6 +412,7 @@ class EncryptedFileStore(context: Context, dirName: String = "vault") {
     }
 
     fun wipeAll() {
+        closeActiveReaders()
         vaultDir.deleteRecursively()
         vaultDir.mkdirs()
         clearSensitiveCaches()
@@ -353,8 +423,12 @@ class EncryptedFileStore(context: Context, dirName: String = "vault") {
         return File(dir, "capture_${System.currentTimeMillis()}.jpg")
     }
 
-    private fun encryptedFile(itemId: String) = File(vaultDir, "$itemId.bin")
-    private fun thumbnailFile(itemId: String) = File(vaultDir, "$itemId.thumb")
+    // Ids are UUIDs in normal use. Sanitising here is defence in depth: a restored or imported
+    // id must never be able to escape the vault directory through a path separator.
+    private fun safeName(id: String): String = id.replace(Regex("[^A-Za-z0-9_-]"), "_")
+
+    private fun encryptedFile(itemId: String) = File(vaultDir, "${safeName(itemId)}.bin")
+    private fun thumbnailFile(itemId: String) = File(vaultDir, "${safeName(itemId)}.thumb")
 
     private fun unwrapFileKey(masterKey: ByteArray, item: VaultItem): ByteArray? {
         val wrapped = item.wrappedFileKey?.let(Crypto::b64decode) ?: return null
@@ -539,8 +613,193 @@ class EncryptedFileStore(context: Context, dirName: String = "vault") {
         }
     }
 
-    private fun applyExifRotation(uri: Uri, bitmap: Bitmap): Bitmap {
-        val orientation = runCatching {
+    /**
+     * Capture time and dimensions straight from the original stream. Images are read through
+     * ExifInterface while the file is still untouched, videos through MediaMetadataRetriever.
+     */
+    private fun readMediaMetadata(uri: Uri, mimeType: String): MediaMetadata {
+        if (mimeType.startsWith("image/")) {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            runCatching {
+                resolver.openInputStream(uri)?.use {
+                    BitmapFactory.decodeStream(it, null, bounds)
+                }
+            }
+            var takenAt = 0L
+            var rotated = false
+            val details = LinkedHashMap<String, String>()
+            runCatching {
+                resolver.openInputStream(uri)?.use { input ->
+                    val exif = ExifInterface(input)
+                    takenAt = parseExifDate(
+                        exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL)
+                            ?: exif.getAttribute(ExifInterface.TAG_DATETIME)
+                    )
+                    val orientation = exif.getAttributeInt(
+                        ExifInterface.TAG_ORIENTATION,
+                        ExifInterface.ORIENTATION_NORMAL
+                    )
+                    rotated = orientation == ExifInterface.ORIENTATION_ROTATE_90 ||
+                        orientation == ExifInterface.ORIENTATION_ROTATE_270
+
+                    val make = exif.getAttribute(ExifInterface.TAG_MAKE)?.trim().orEmpty()
+                    val model = exif.getAttribute(ExifInterface.TAG_MODEL)?.trim().orEmpty()
+                    val camera = when {
+                        make.isNotBlank() && model.isNotBlank() ->
+                            if (model.contains(make, ignoreCase = true)) model else "$make $model"
+                        model.isNotBlank() -> model
+                        else -> make
+                    }
+                    if (camera.isNotBlank()) details["camera"] = camera
+                    exif.getAttribute(ExifInterface.TAG_LENS_MODEL)
+                        ?.trim()
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let { details["lens"] = it }
+
+                    val aperture = exif.getAttributeDouble(ExifInterface.TAG_F_NUMBER, -1.0)
+                    if (aperture > 0.0) {
+                        details["aperture"] = "f/" + decimal(aperture, 1)
+                    }
+                    val exposure = exif.getAttributeDouble(ExifInterface.TAG_EXPOSURE_TIME, -1.0)
+                    if (exposure > 0.0) {
+                        details["shutter"] = if (exposure >= 1.0) {
+                            decimal(exposure, 1) + " s"
+                        } else {
+                            "1/" + (1.0 / exposure).roundToInt() + " s"
+                        }
+                    }
+                    val iso = exif.getAttribute(ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY)
+                        ?: exif.getAttribute(ExifInterface.TAG_ISO_SPEED_RATINGS)
+                    iso?.trim()?.takeIf { it.isNotBlank() }?.let { details["iso"] = "ISO $it" }
+                    val focal = exif.getAttributeDouble(ExifInterface.TAG_FOCAL_LENGTH, -1.0)
+                    if (focal > 0.0) {
+                        details["focal"] = decimal(focal, 1) + " mm"
+                    }
+                    val flash = exif.getAttributeInt(ExifInterface.TAG_FLASH, -1)
+                    if (flash >= 0) {
+                        details["flash"] = if (flash and 1 == 1) "Fired" else "Did not fire"
+                    }
+                    val latLong = exif.latLong
+                    if (latLong != null && latLong.size == 2) {
+                        details["latitude"] = decimal(latLong[0], 6)
+                        details["longitude"] = decimal(latLong[1], 6)
+                        val altitude = exif.getAltitude(Double.NaN)
+                        if (!altitude.isNaN()) {
+                            details["altitude"] = decimal(altitude, 0) + " m"
+                        }
+                    }
+                }
+            }
+            val width = bounds.outWidth.coerceAtLeast(0)
+            val height = bounds.outHeight.coerceAtLeast(0)
+            return MediaMetadata(
+                takenAt = takenAt,
+                width = if (rotated) height else width,
+                height = if (rotated) width else height,
+                details = details
+            )
+        }
+        if (mimeType.startsWith("video/")) {
+            val retriever = MediaMetadataRetriever()
+            return try {
+                val mounted = runCatching {
+                    resolver.openAssetFileDescriptor(uri, "r")?.use { descriptor ->
+                        retriever.setDataSource(
+                            descriptor.fileDescriptor,
+                            descriptor.startOffset,
+                            descriptor.length
+                        )
+                    } != null
+                }.getOrDefault(false)
+                if (!mounted) return MediaMetadata()
+                fun number(key: Int): Long =
+                    retriever.extractMetadata(key)?.toLongOrNull() ?: 0L
+                fun text(key: Int): String =
+                    retriever.extractMetadata(key)?.trim().orEmpty()
+
+                val rotation = number(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)
+                val rawWidth = number(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
+                val rawHeight = number(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+                val sideways = rotation == 90L || rotation == 270L
+                val details = LinkedHashMap<String, String>()
+                text(MediaMetadataRetriever.METADATA_KEY_MIMETYPE)
+                    .takeIf { it.isNotBlank() }
+                    ?.let { details["codec"] = it }
+                val bitrate = number(MediaMetadataRetriever.METADATA_KEY_BITRATE)
+                if (bitrate > 0L) {
+                    details["bitrate"] = decimal(bitrate / 1_000_000.0, 1) + " Mbps"
+                }
+                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_CAPTURE_FRAMERATE)
+                    ?.toFloatOrNull()
+                    ?.takeIf { it > 0f }
+                    ?.let { details["frameRate"] = decimal(it.toDouble(), 0) + " fps" }
+                text(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO)
+                    .takeIf { it.isNotBlank() }
+                    ?.let { details["audio"] = if (it.equals("yes", true)) "Yes" else "No" }
+                val location = text(MediaMetadataRetriever.METADATA_KEY_LOCATION)
+                parseVideoLocation(location)?.let { (lat, lon) ->
+                    details["latitude"] = decimal(lat, 6)
+                    details["longitude"] = decimal(lon, 6)
+                }
+                MediaMetadata(
+                    takenAt = parseMediaDate(
+                        retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DATE)
+                    ),
+                    width = (if (sideways) rawHeight else rawWidth).toInt().coerceAtLeast(0),
+                    height = (if (sideways) rawWidth else rawHeight).toInt().coerceAtLeast(0),
+                    durationMs = number(MediaMetadataRetriever.METADATA_KEY_DURATION),
+                    details = details
+                )
+            } catch (_: Exception) {
+                MediaMetadata()
+            } finally {
+                retriever.release()
+            }
+        }
+        return MediaMetadata()
+    }
+
+    private fun decimal(value: Double, places: Int): String =
+        String.format(java.util.Locale.US, "%.${places}f", value)
+
+    /** MediaMetadataRetriever returns locations like "+12.3456+077.6543/". */
+    private fun parseVideoLocation(raw: String): Pair<Double, Double>? {
+        val body = raw.trim().removeSuffix("/").trim()
+        if (body.length < 4) return null
+        val match = Regex("""^([+-]?\d+(?:\.\d+)?)([+-]\d+(?:\.\d+)?)$""").find(body) ?: return null
+        val lat = match.groupValues[1].toDoubleOrNull() ?: return null
+        val lon = match.groupValues[2].toDoubleOrNull() ?: return null
+        if (lat !in -90.0..90.0 || lon !in -180.0..180.0) return null
+        return lat to lon
+    }
+
+    private fun parseExifDate(value: String?): Long {
+        if (value.isNullOrBlank()) return 0L
+        return runCatching {
+            java.text.SimpleDateFormat("yyyy:MM:dd HH:mm:ss", java.util.Locale.US)
+                .parse(value)?.time ?: 0L
+        }.getOrDefault(0L)
+    }
+
+    private fun parseMediaDate(value: String?): Long {
+        if (value.isNullOrBlank()) return 0L
+        val patterns = listOf(
+            "yyyyMMdd'T'HHmmss.SSS'Z'",
+            "yyyyMMdd'T'HHmmss'Z'",
+            "yyyy-MM-dd'T'HH:mm:ss"
+        )
+        patterns.forEach { pattern ->
+            val parsed = runCatching {
+                java.text.SimpleDateFormat(pattern, java.util.Locale.US).apply {
+                    timeZone = java.util.TimeZone.getTimeZone("UTC")
+                }.parse(value)?.time
+            }.getOrNull()
+            if (parsed != null && parsed > 0L) return parsed
+        }
+        return 0L
+    }
+
+    private fun applyExifRotation(uri: Uri, bitmap: Bitmap): Bitmap {        val orientation = runCatching {
             resolver.openInputStream(uri)?.use { input ->
                 ExifInterface(input).getAttributeInt(
                     ExifInterface.TAG_ORIENTATION,
@@ -574,10 +833,10 @@ class EncryptedFileStore(context: Context, dirName: String = "vault") {
     }
 
     private fun nonce(prefix: ByteArray, index: Int): ByteArray =
-        prefix + ByteBuffer.allocate(4).putInt(index).array()
+        EncryptedFileFormat.nonce(prefix, index)
 
     private fun aad(itemId: String, index: Int, kind: Int): ByteArray =
-        "locker:chunk:$kind:$index:$itemId".toByteArray()
+        EncryptedFileFormat.aad(itemId, index, kind)
 
     private fun readFully(input: InputStream, buffer: ByteArray, offset: Int = 0, length: Int = buffer.size): Boolean {
         var read = 0
@@ -611,11 +870,11 @@ class EncryptedFileStore(context: Context, dirName: String = "vault") {
     }
 
     companion object {
-        private val MAGIC = byteArrayOf('L'.code.toByte(), 'K'.code.toByte(), 'R'.code.toByte(), '1'.code.toByte())
-        private const val VERSION: Int = 1
-        private const val CHUNK_SIZE = 128 * 1024
-        private const val KIND_FILE = 0
-        private const val KIND_THUMB = 1
+        private val MAGIC = EncryptedFileFormat.MAGIC
+        private const val VERSION: Int = EncryptedFileFormat.VERSION
+        private const val CHUNK_SIZE = EncryptedFileFormat.CHUNK_SIZE
+        private const val KIND_FILE = EncryptedFileFormat.KIND_FILE
+        private const val KIND_THUMB = EncryptedFileFormat.KIND_THUMB
         private const val THUMB_MAX = 640
     }
 }

@@ -1,8 +1,12 @@
 package app.locker.vault.ui.screens.detail
 
-import android.net.Uri
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,7 +23,6 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,31 +34,34 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.core.content.FileProvider
+import androidx.compose.ui.unit.sp
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import app.locker.vault.data.EncryptedMediaDataSource
+import app.locker.vault.data.EncryptedMediaUri
 import app.locker.vault.data.VaultItem
 import app.locker.vault.ui.LocalAppContainer
-import kotlinx.coroutines.Dispatchers
+import app.locker.vault.ui.components.Studio
+import app.locker.vault.ui.components.WaveformStrip
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
-import java.io.File
 import java.util.Locale
 
-/** Waveform player for encrypted voice memos. */
+/**
+ * Studio-style player for encrypted voice memos. The waveform is the scrubber: tap or drag it
+ * to seek, and the played portion is painted in the active Locker accent.
+ */
 @Composable
 fun AudioDetail(item: VaultItem) {
     val app = LocalAppContainer.current
     val context = LocalContext.current
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
-    var file by remember { mutableStateOf<File?>(null) }
     var playing by remember { mutableStateOf(false) }
     var durationMs by remember { mutableStateOf(0L) }
     var positionMs by remember { mutableStateOf(0L) }
@@ -68,26 +74,21 @@ fun AudioDetail(item: VaultItem) {
             ?.mapNotNull { it.trim().toFloatOrNull() }
             ?.takeIf { it.isNotEmpty() }
             ?: List(48) { 0.2f }
-        val max = raw.maxOrNull()?.coerceAtLeast(0.0001f) ?: 1f
-        if (max > 1f) raw.map { it / max } else raw
+        val max = raw.maxOrNull()?.coerceAtLeast(0.02f) ?: 1f
+        raw.map { kotlin.math.sqrt((it / max).coerceIn(0f, 1f)) }
     }
 
     LaunchedEffect(item.id) {
-        val decrypted = withContext(Dispatchers.IO) {
-            runCatching { app.repository.decryptToShareCache(item) }.getOrNull()
-        }
-        if (decrypted == null) {
-            error = "Could not decrypt this recording."
-            return@LaunchedEffect
-        }
-        file = decrypted
-        val uri: Uri = FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.files",
-            decrypted
-        )
+        val mediaItem = MediaItem.Builder()
+            .setUri(EncryptedMediaUri.forItem(item.id))
+            .apply { if (item.mimeType.isNotBlank()) setMimeType(item.mimeType) }
+            .build()
         val exo = ExoPlayer.Builder(context).build().apply {
-            setMediaItem(MediaItem.fromUri(uri))
+            setMediaSource(
+                ProgressiveMediaSource.Factory(
+                    EncryptedMediaDataSource.Factory { id -> app.repository.openStreamingReader(id) }
+                ).createMediaSource(mediaItem)
+            )
             prepare()
             addListener(object : Player.Listener {
                 override fun onPlaybackStateChanged(state: Int) {
@@ -101,126 +102,161 @@ fun AudioDetail(item: VaultItem) {
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
                     playing = isPlaying
                 }
+
+                override fun onPlayerError(playbackError: androidx.media3.common.PlaybackException) {
+                    error = "Could not open this recording."
+                    pause()
+                }
             })
         }
         player = exo
         while (true) {
             positionMs = exo.currentPosition
-            delay(300)
+            delay(250)
         }
     }
 
     DisposableEffect(Unit) {
-        onDispose {
-            player?.release()
-            file?.delete()
-        }
+        onDispose { player?.release() }
     }
 
-    val progress = if (durationMs > 0) (positionMs.toFloat() / durationMs) else 0f
     val accent = MaterialTheme.colorScheme.primary
-    val idle = MaterialTheme.colorScheme.outlineVariant
+    val progress = if (durationMs > 0) positionMs.toFloat() / durationMs else 0f
+    val animatedProgress by animateFloatAsState(
+        targetValue = progress.coerceIn(0f, 1f),
+        animationSpec = tween(260),
+        label = "audio-progress"
+    )
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val buttonScale by animateFloatAsState(
+        targetValue = if (pressed) 0.92f else 1f,
+        animationSpec = Studio.calmSpring,
+        label = "audio-button-scale"
+    )
+
+    fun seekToFraction(fraction: Float) {
+        val target = (fraction.coerceIn(0f, 1f) * durationMs).toLong()
+        positionMs = target
+        player?.seekTo(target)
+    }
 
     Surface(
-        shape = RoundedCornerShape(26.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(28.dp),
+        color = Studio.Surface,
+        border = BorderStroke(1.dp, Studio.Hairline),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(Modifier.padding(18.dp)) {
             if (error != null) {
                 Text(
                     error ?: "",
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall
+                    color = Color(0xFFFF8F7A),
+                    fontSize = 12.sp
                 )
                 return@Column
             }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "VOICE MEMO",
+                    color = Studio.Muted,
+                    fontSize = 10.sp,
+                    letterSpacing = 1.4.sp
+                )
+                Spacer(Modifier.weight(1f))
+                Text(format(durationMs), color = Studio.Muted, fontSize = 11.sp)
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            val seekModifier = Modifier
+                .fillMaxWidth()
+                .height(72.dp)
+                .pointerInput(durationMs) {
+                    detectTapGestures { offset ->
+                        if (durationMs > 0) seekToFraction(offset.x / size.width.toFloat())
+                    }
+                }
+                .pointerInput(durationMs) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { offset ->
+                            if (durationMs > 0) seekToFraction(offset.x / size.width.toFloat())
+                        }
+                    ) { change, _ ->
+                        if (durationMs > 0) {
+                            seekToFraction(change.position.x / size.width.toFloat())
+                        }
+                    }
+                }
+
+            WaveformStrip(
+                samples = peaks,
+                accent = accent,
+                idle = Studio.Muted,
+                progress = animatedProgress,
+                modifier = seekModifier
+            )
+
+            Spacer(Modifier.height(12.dp))
+
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(
                     onClick = {
-                        val exo = player ?: return@Surface
-                        if (exo.isPlaying) exo.pause() else exo.play()
+                        val exo = player
+                        if (exo != null) {
+                            if (exo.isPlaying) exo.pause() else exo.play()
+                        }
                     },
                     shape = CircleShape,
                     color = accent,
-                    modifier = Modifier.size(54.dp)
+                    interactionSource = interaction,
+                    modifier = Modifier
+                        .size(54.dp)
+                        .graphicsLayer { scaleX = buttonScale; scaleY = buttonScale }
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             contentDescription = if (playing) "Pause" else "Play",
-                            tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(28.dp)
+                            tint = Studio.onAccent(accent),
+                            modifier = Modifier.size(27.dp)
                         )
                     }
                 }
                 Spacer(Modifier.width(14.dp))
-                Canvas(
-                    Modifier
-                        .weight(1f)
-                        .height(56.dp)
-                ) {
-                    val count = peaks.size
-                    val gap = 3.dp.toPx()
-                    val barWidth = ((size.width - gap * (count - 1)) / count).coerceAtLeast(1f)
-                    peaks.forEachIndexed { index, peak ->
-                        val height = (peak.coerceIn(0.05f, 1f)) * size.height
-                        val x = index * (barWidth + gap)
-                        val played = index.toFloat() / count <= progress
-                        drawRoundRect(
-                            color = if (played) accent else idle,
-                            topLeft = Offset(x, (size.height - height) / 2f),
-                            size = Size(barWidth, height),
-                            cornerRadius = CornerRadius(barWidth / 2f)
+                Column {
+                    Text(
+                        format(positionMs),
+                        color = Studio.OnSurface,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontFeatureSettings = "tnum"
                         )
-                    }
+                    )
+                    Text(
+                        "of ${format(durationMs)}",
+                        color = Studio.Muted,
+                        fontSize = 11.sp
+                    )
                 }
-            }
-            Spacer(Modifier.height(8.dp))
-            Slider(
-                value = if (durationMs > 0) positionMs.toFloat().coerceIn(0f, durationMs.toFloat()) else 0f,
-                onValueChange = { value ->
-                    positionMs = value.toLong()
-                    player?.seekTo(value.toLong())
-                },
-                valueRange = 0f..(durationMs.coerceAtLeast(1L)).toFloat()
-            )
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    "${format(positionMs)} / ${format(durationMs)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
                 Spacer(Modifier.weight(1f))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(0.5f, 1f, 1.5f, 2f).forEach { value ->
-                        Surface(
-                            onClick = {
-                                speed = value
-                                player?.setPlaybackSpeed(value)
-                            },
-                            shape = CircleShape,
-                            color = if (speed == value) {
-                                accent.copy(alpha = 0.18f)
-                            } else {
-                                Color.Transparent
-                            },
-                            border = androidx.compose.foundation.BorderStroke(
-                                1.dp,
-                                if (speed == value) accent else MaterialTheme.colorScheme.outlineVariant
-                            )
-                        ) {
-                            Text(
-                                if (value == 1f) "1×" else "${value}×",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (speed == value) accent else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                            )
-                        }
-                    }
+                Surface(
+                    onClick = {
+                        val speeds = listOf(0.5f, 1f, 1.5f, 2f)
+                        val next = speeds[(speeds.indexOf(speed).coerceAtLeast(0) + 1) % speeds.size]
+                        speed = next
+                        player?.setPlaybackSpeed(next)
+                    },
+                    shape = CircleShape,
+                    color = Studio.SurfaceHigh,
+                    border = BorderStroke(1.dp, Studio.Hairline)
+                ) {
+                    Text(
+                        if (speed == 1f) "1×" else "${speed}×",
+                        color = Studio.OnSurface,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                    )
                 }
             }
         }

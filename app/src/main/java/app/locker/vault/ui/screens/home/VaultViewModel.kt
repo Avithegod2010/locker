@@ -39,7 +39,9 @@ data class VaultUiState(
     val activeCount: Int = 0,
     val totalBytes: Long = 0L,
     val allTags: List<String> = emptyList(),
-    val loading: Boolean = true
+    val loading: Boolean = true,
+    /** True when photos and videos also appear in the ordinary item list. */
+    val mediaInList: Boolean = true
 ) {
     val selectedCollection: VaultCollection?
         get() = filter.collectionId?.let { id -> collections.firstOrNull { it.id == id } }
@@ -82,7 +84,10 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         }
         // Locked collections are withheld from every home surface until unlocked this session.
         val visible = CollectionLocks.visibleItems(active, collections, unlocked)
-        val filtered = visible.filter { item ->
+        // Photos and videos live in the gallery by default. The sync switch also lists them
+        // here, which is what the user asked for: "both in sync" is a single option.
+        val listed = if (settings.photosInList) visible else visible.filter { !it.isMedia }
+        val filtered = listed.filter { item ->
             val collectionMatch = when {
                 activeFilter.collectionId != null -> activeFilter.collectionId in item.collectionIds
                 activeFilter.uncategorizedOnly -> item.collectionIds.isEmpty()
@@ -110,7 +115,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             activeCount = visible.size,
             totalBytes = visible.sumOf { it.sizeBytes },
             allTags = visible.flatMap { it.tags }.distinct().sortedBy { it.lowercase() },
-            loading = !isLoaded
+            loading = !isLoaded,
+            mediaInList = settings.photosInList
         )
     }.stateIn(
         viewModelScope,

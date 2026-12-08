@@ -53,6 +53,15 @@ data class VaultItem(
     val fileName: String = "",
     val mimeType: String = "",
     val sizeBytes: Long = 0L,
+    /** When the photo or video was actually taken; 0 falls back to [createdAt]. */
+    val takenAt: Long = 0L,
+    /** Pixel dimensions of the original media, when known. */
+    val width: Int = 0,
+    val height: Int = 0,
+    /** Runtime of a video in milliseconds; 0 for photos and unknown files. */
+    val durationMs: Long = 0L,
+    /** Extra media facts kept encrypted with the item: camera, exposure, GPS and codec. */
+    val mediaDetails: Map<String, String> = emptyMap(),
     val wrappedFileKey: String? = null,
     val hasThumbnail: Boolean = false,
     val contentHash: String = "",
@@ -88,6 +97,14 @@ data class VaultItem(
 
     val isFileBacked: Boolean
         get() = type == VaultType.PHOTO || type == VaultType.FILE || type == VaultType.VIDEO
+
+    /** Photo or video, so the gallery and the item list can split the same collection. */
+    val isMedia: Boolean
+        get() = isImage || isVideo
+
+    /** Timeline instant used by the gallery: real capture date when known. */
+    val capturedAt: Long
+        get() = if (takenAt > 0L) takenAt else createdAt
 
     val subtitle: String
         get() = when (type) {
@@ -126,6 +143,8 @@ data class LegacyContact(
     val relationship: String,
     val contact: String,
     val notes: String,
+    /** Base64 JPEG chosen by the person. Encrypted with the rest of the contact. */
+    val avatarBase64: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis()
 )
@@ -133,5 +152,7 @@ data class LegacyContact(
 /** Encrypted, local-only profile. Never written to preferences in the clear. */
 data class VaultProfile(
     val name: String = "Locker",
-    val email: String = "Local vault"
+    val email: String = "Local vault",
+    /** Base64 JPEG of the optional profile photo. Stored encrypted with the profile. */
+    val avatarBase64: String? = null
 )

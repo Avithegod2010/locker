@@ -1,5 +1,8 @@
 package app.locker.vault.ui.screens.legacy
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -43,6 +46,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -54,16 +58,18 @@ import app.locker.vault.ui.components.BackTopBar
 import app.locker.vault.ui.components.EmptyState
 import app.locker.vault.ui.components.LockerCard
 import app.locker.vault.ui.components.LockerTextField
+import app.locker.vault.ui.components.ProfileAvatar
+import app.locker.vault.ui.components.avatarBase64FromUri
 import app.locker.vault.ui.theme.BrandCoral
 import kotlinx.coroutines.launch
 
 @Composable
-fun LegacyScreen(onBack: () -> Unit) {
+fun LegacyScreen(onBack: () -> Unit, openAddInitially: Boolean = false) {
     val app = LocalAppContainer.current
     val scope = rememberCoroutineScope()
     val contacts by app.repository.legacyContacts.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf<LegacyContact?>(null) }
-    var adding by remember { mutableStateOf(false) }
+    var adding by remember { mutableStateOf(openAddInitially) }
     var confirmDelete by remember { mutableStateOf<LegacyContact?>(null) }
 
     Column(
@@ -72,13 +78,13 @@ fun LegacyScreen(onBack: () -> Unit) {
             .statusBarsPadding()
     ) {
         BackTopBar(
-            title = "Legacy",
+            title = "Contacts",
             onBack = onBack,
             actions = {
                 IconButton(onClick = { adding = true }) {
                     Icon(
                         Icons.Rounded.Add,
-                        contentDescription = "Add legacy contact",
+                        contentDescription = "Add contact",
                         tint = MaterialTheme.colorScheme.onSurface
                     )
                 }
@@ -113,7 +119,7 @@ fun LegacyScreen(onBack: () -> Unit) {
                             )
                             Spacer(Modifier.height(3.dp))
                             Text(
-                                "Keep emergency contacts and instructions here. Everything is encrypted on this device and nothing is shared automatically. Give someone you trust your recovery key separately.",
+                                "Keep trusted people and the details they may need here. Everything is encrypted on this device and nothing is shared automatically. Give someone you trust your recovery key separately.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 lineHeight = 18.sp
@@ -127,7 +133,7 @@ fun LegacyScreen(onBack: () -> Unit) {
                 item {
                     EmptyState(
                         icon = Icons.Rounded.Person,
-                        title = "No legacy contacts",
+                        title = "No contacts yet",
                         subtitle = "Add a trusted person and the details they may need in an emergency."
                     )
                 }
@@ -163,10 +169,10 @@ fun LegacyScreen(onBack: () -> Unit) {
             onDismissRequest = { confirmDelete = null },
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             shape = RoundedCornerShape(28.dp),
-            title = { Text("Remove legacy contact?") },
+            title = { Text("Remove contact?") },
             text = {
                 Text(
-                    "Remove ${contact.name} from your legacy contacts?",
+                    "Remove ${contact.name} from your contacts?",
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             },
@@ -196,18 +202,11 @@ private fun LegacyCard(
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .background(BrandCoral.copy(alpha = 0.16f), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    contact.name.take(1).uppercase().ifBlank { "?" },
-                    style = MaterialTheme.typography.titleLarge,
-                    color = BrandCoral
-                )
-            }
+            ProfileAvatar(
+                avatarBase64 = contact.avatarBase64,
+                name = contact.name,
+                size = 48.dp
+            )
             Spacer(Modifier.width(13.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -275,13 +274,24 @@ private fun LegacyEditorDialog(
     onSaved: () -> Unit
 ) {
     val app = LocalAppContainer.current
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var name by remember { mutableStateOf(existing?.name.orEmpty()) }
     var relationship by remember { mutableStateOf(existing?.relationship.orEmpty()) }
     var contact by remember { mutableStateOf(existing?.contact.orEmpty()) }
     var notes by remember { mutableStateOf(existing?.notes.orEmpty()) }
+    var avatarBase64 by remember { mutableStateOf(existing?.avatarBase64) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    val avatarLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                avatarBase64FromUri(context, uri)?.let { avatarBase64 = it }
+            }
+        }
+    }
 
     AlertDialog(
         onDismissRequest = { if (!saving) onDismiss() },
@@ -289,7 +299,7 @@ private fun LegacyEditorDialog(
         shape = RoundedCornerShape(28.dp),
         title = {
             Text(
-                if (existing == null) "Add legacy contact" else "Edit legacy contact",
+                if (existing == null) "Add contact" else "Edit contact",
                 style = MaterialTheme.typography.headlineSmall
             )
         },
@@ -299,6 +309,43 @@ private fun LegacyEditorDialog(
                     .heightIn(max = 500.dp)
                     .verticalScroll(rememberScrollState())
             ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ProfileAvatar(
+                        avatarBase64 = avatarBase64,
+                        name = name,
+                        size = 56.dp
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "Profile photo",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            "Optional, encrypted with this contact.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    TextButton(
+                        onClick = {
+                            avatarLauncher.launch(
+                                PickVisualMediaRequest(
+                                    ActivityResultContracts.PickVisualMedia.ImageOnly
+                                )
+                            )
+                        }
+                    ) {
+                        Text(if (avatarBase64 == null) "Add" else "Change")
+                    }
+                }
+                if (avatarBase64 != null) {
+                    TextButton(onClick = { avatarBase64 = null }) {
+                        Text("Remove photo", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
                 LockerTextField(
                     value = name,
                     onValueChange = { name = it; error = null },
@@ -347,14 +394,21 @@ private fun LegacyEditorDialog(
                     error = null
                     scope.launch {
                         val result = if (existing == null) {
-                            app.repository.addLegacyContact(name, relationship, contact, notes)
+                            app.repository.addLegacyContact(
+                                name = name,
+                                relationship = relationship,
+                                contact = contact,
+                                notes = notes,
+                                avatarBase64 = avatarBase64
+                            )
                         } else {
                             app.repository.updateLegacyContact(
                                 existing.copy(
                                     name = name.trim(),
                                     relationship = relationship.trim(),
                                     contact = contact.trim(),
-                                    notes = notes.trim()
+                                    notes = notes.trim(),
+                                    avatarBase64 = avatarBase64
                                 )
                             )
                         }

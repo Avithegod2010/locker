@@ -4,9 +4,20 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Blue shield (old Locker silhouette) with a Material-style keypad punched through -->
-    <path
-        android:fillColor="#5B9CFF"
-        android:fillType="evenOdd"
-        android:pathData="M54,16 L23,28 V53 C23,74 35.4,87.9 54,93 C72.6,87.9 85,74 85,53 V28 Z M44,41.1 a3.2,3.2 0 1 1 -0.01,0 Z M54,41.1 a3.2,3.2 0 1 1 -0.01,0 Z M64,41.1 a3.2,3.2 0 1 1 -0.01,0 Z M44,51.6 a3.2,3.2 0 1 1 -0.01,0 Z M54,51.6 a3.2,3.2 0 1 1 -0.01,0 Z M64,51.6 a3.2,3.2 0 1 1 -0.01,0 Z M44,62.1 a3.2,3.2 0 1 1 -0.01,0 Z M54,62.1 a3.2,3.2 0 1 1 -0.01,0 Z M64,62.1 a3.2,3.2 0 1 1 -0.01,0 Z M46,72 H62 A3,3 0 0 1 65,75 A3,3 0 0 1 62,78 H46 A3,3 0 0 1 43,75 A3,3 0 0 1 46,72 Z" />
+    <!--
+        Locker shield on a filled blue background. The glyph is scaled to 0.66 around the
+        icon centre so it stays inside the 66 dp adaptive-icon safe circle on every launcher
+        mask (circle, squircle, rounded square) instead of being clipped at the top and bottom.
+        The keypad is punched out with evenOdd, so the blue background shows through the keys.
+    -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.66"
+        android:scaleY="0.66">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M54,16 L23,28 V53 C23,74 35.4,87.9 54,93 C72.6,87.9 85,74 85,53 V28 Z M44,41.1 a3.2,3.2 0 1 1 -0.01,0 Z M54,41.1 a3.2,3.2 0 1 1 -0.01,0 Z M64,41.1 a3.2,3.2 0 1 1 -0.01,0 Z M44,51.6 a3.2,3.2 0 1 1 -0.01,0 Z M54,51.6 a3.2,3.2 0 1 1 -0.01,0 Z M64,51.6 a3.2,3.2 0 1 1 -0.01,0 Z M44,62.1 a3.2,3.2 0 1 1 -0.01,0 Z M54,62.1 a3.2,3.2 0 1 1 -0.01,0 Z M64,62.1 a3.2,3.2 0 1 1 -0.01,0 Z M46,72 H62 A3,3 0 0 1 65,75 A3,3 0 0 1 62,78 H46 A3,3 0 0 1 43,75 A3,3 0 0 1 46,72 Z" />
+    </group>
 </vector>

@@ -16,6 +16,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
+/** Raised when the exact same bytes are already in this vault and duplicate skipping is on. */
+class DuplicateMediaException : Exception("This item is already in your vault")
+
 /**
  * Encrypts/decrypts domain objects and keeps a small in-memory projection for the UI.
  * Every read/write happens off the main thread.
@@ -147,6 +150,11 @@ class VaultRepository(
                         fileName = info.displayName,
                         mimeType = info.mimeType,
                         sizeBytes = imported.sizeBytes,
+                        takenAt = imported.takenAt,
+                        width = imported.width,
+                        height = imported.height,
+                        durationMs = imported.durationMs,
+                        mediaDetails = imported.details,
                         wrappedFileKey = imported.wrappedFileKey,
                         hasThumbnail = imported.hasThumbnail,
                         contentHash = imported.contentHash,
@@ -258,7 +266,8 @@ class VaultRepository(
         title: String,
         collectionIds: List<String>,
         favorite: Boolean = false,
-        parentId: String = ""
+        parentId: String = "",
+        skipDuplicates: Boolean = false
     ): Result<VaultItem> = runCatching {
         withContext(Dispatchers.IO) {
             val key = session.requireMasterKey()
@@ -277,8 +286,15 @@ class VaultRepository(
                     app.locker.vault.core.Ocr.recognize(context, uri, info.mimeType).orEmpty()
                 }
                 val duplicate = _items.value.firstOrNull {
-                    it.id != id && it.contentHash.equals(imported.contentHash, ignoreCase = true) &&
+                    it.deletedAt == null &&
+                        it.id != id && it.contentHash.equals(imported.contentHash, ignoreCase = true) &&
                         imported.contentHash.isNotBlank()
+                }
+                if (duplicate != null && skipDuplicates) {
+                    // The encrypted copy is already written; remove it before reporting the skip
+                    // so nothing half-imported is left behind.
+                    files.deleteItemFiles(id)
+                    throw DuplicateMediaException()
                 }
                 val now = System.currentTimeMillis()
                 val item = VaultItem(
@@ -288,6 +304,11 @@ class VaultRepository(
                     fileName = info.displayName,
                     mimeType = info.mimeType,
                     sizeBytes = imported.sizeBytes,
+                    takenAt = imported.takenAt,
+                    width = imported.width,
+                    height = imported.height,
+                    durationMs = imported.durationMs,
+                    mediaDetails = imported.details,
                     wrappedFileKey = imported.wrappedFileKey,
                     hasThumbnail = imported.hasThumbnail,
                     contentHash = imported.contentHash,
@@ -566,11 +587,15 @@ class VaultRepository(
 
     suspend fun readThumbnail(item: VaultItem): ByteArray? {
         if (!item.hasThumbnail) return null
-        val key = session.requireMasterKey()
-        return try {
-            files.readBytes(key, item, thumbnail = true, maxBytes = 4L * 1024 * 1024)
-        } finally {
-            Crypto.wipe(key)
+        // Decryption is CPU/IO bound; keep it off the main thread so fast scrolling never
+        // stalls while thumbnails are unlocked.
+        return withContext(Dispatchers.IO) {
+            val key = session.requireMasterKey()
+            try {
+                files.readBytes(key, item, thumbnail = true, maxBytes = 4L * 1024 * 1024)
+            } finally {
+                Crypto.wipe(key)
+            }
         }
     }
 
@@ -590,6 +615,39 @@ class VaultRepository(
         } finally {
             Crypto.wipe(key)
         }
+    }
+
+    /**
+     * Opens an authenticated, random-access reader for internal playback/viewing. The caller
+     * closes it; the vault lock closes every live reader regardless.
+     */
+    fun openStreamingReader(item: VaultItem): EncryptedFileReader? =
+        openStreamingReaderFor(item.id, item)
+
+    fun openStreamingReader(itemId: String): EncryptedFileReader? {
+        val item = _items.value.firstOrNull { it.id == itemId } ?: return null
+        return openStreamingReaderFor(itemId, item)
+    }
+
+    private fun openStreamingReaderFor(itemId: String, item: VaultItem): EncryptedFileReader? {
+        if (item.id != itemId) return null
+        val key = try {
+            session.requireMasterKey()
+        } catch (_: IllegalStateException) {
+            return null
+        }
+        return try {
+            files.openReader(key, item)
+        } catch (_: Exception) {
+            null
+        } finally {
+            Crypto.wipe(key)
+        }
+    }
+
+    /** Closes any streaming readers held by this vault space. */
+    fun closeStreams() {
+        files.closeActiveReaders()
     }
 
     suspend fun exportFile(item: VaultItem, output: java.io.OutputStream): Boolean {
@@ -678,35 +736,6 @@ class VaultRepository(
         }
     }
 
-    /**
-     * Turns the per-collection lock on or off. The contents stay encrypted either way; the flag
-     * only controls whether the UI withholds them until the owner authenticates.
-     */
-    suspend fun setCollectionLock(collectionId: String, requireLock: Boolean): Result<Unit> =
-        runCatching {
-            withContext(Dispatchers.IO) {
-                val key = session.requireMasterKey()
-                try {
-                    writeMutex.withLock {
-                        val target = _collections.value.firstOrNull { it.id == collectionId }
-                            ?: error("Collection no longer exists")
-                        db.insertCollection(
-                            collectionId,
-                            target.createdAt,
-                            Crypto.encrypt(
-                                key,
-                                encodeCollection(target.copy(requireLock = requireLock)),
-                                collectionAad(collectionId)
-                            )
-                        )
-                        reload(key)
-                    }
-                } finally {
-                    Crypto.wipe(key)
-                }
-            }
-        }
-
     suspend fun deleteCollection(collectionId: String): Result<Unit> = runCatching {
         withContext(Dispatchers.IO) {
             val key = session.requireMasterKey()
@@ -755,7 +784,8 @@ class VaultRepository(
         name: String,
         relationship: String,
         contact: String,
-        notes: String
+        notes: String,
+        avatarBase64: String? = null
     ): Result<LegacyContact> = runCatching {
         withContext(Dispatchers.IO) {
             val key = session.requireMasterKey()
@@ -767,6 +797,7 @@ class VaultRepository(
                     relationship = relationship.trim(),
                     contact = contact.trim(),
                     notes = notes.trim(),
+                    avatarBase64 = avatarBase64?.takeIf { it.isNotBlank() },
                     createdAt = now,
                     updatedAt = now
                 )
@@ -810,23 +841,28 @@ class VaultRepository(
         }
     }
 
-    suspend fun saveProfile(name: String, email: String): Result<VaultProfile> = runCatching {
+    suspend fun saveProfile(
+        name: String,
+        email: String,
+        avatarBase64: String? = null
+    ): Result<VaultProfile> = runCatching {
         withContext(Dispatchers.IO) {
             val key = session.requireMasterKey()
             try {
                 val profile = VaultProfile(
                     name = name.trim().ifBlank { "Locker" },
-                    email = email.trim().ifBlank { "Local vault" }
+                    email = email.trim().ifBlank { "Local vault" },
+                    avatarBase64 = avatarBase64?.takeIf { it.isNotBlank() }
                 )
                 writeMutex.withLock {
+                    val json = JSONObject()
+                        .put("name", profile.name)
+                        .put("email", profile.email)
+                    profile.avatarBase64?.let { json.put("avatar", it) }
                     db.saveProfile(
                         Crypto.encrypt(
                             key,
-                            JSONObject()
-                                .put("name", profile.name)
-                                .put("email", profile.email)
-                                .toString()
-                                .toByteArray(Charsets.UTF_8),
+                            json.toString().toByteArray(Charsets.UTF_8),
                             "locker:profile:me".toByteArray()
                         )
                     )
@@ -857,35 +893,8 @@ class VaultRepository(
         _profile.value = VaultProfile()
     }
 
-    fun findItem(id: String): VaultItem? = _items.value.firstOrNull { it.id == id }
-
     fun childrenOf(parentId: String): List<VaultItem> =
         _items.value.filter { it.parentId == parentId }
-
-    fun allTags(): List<String> = _items.value
-        .flatMap { it.tags }
-        .distinct()
-        .sorted()
-
-    suspend fun setTags(itemId: String, tags: List<String>): Result<Unit> = runCatching {
-        withContext(Dispatchers.IO) {
-            val key = session.requireMasterKey()
-            try {
-                writeMutex.withLock {
-                    val row = db.readItems().firstOrNull { it.id == itemId }
-                        ?: error("Item no longer exists")
-                    val current = decodeItem(row, key) ?: error("Could not read item")
-                    upsertItemLocked(
-                        key,
-                        current.copy(tags = cleanTags(tags), updatedAt = System.currentTimeMillis())
-                    )
-                    reload(key)
-                }
-            } finally {
-                Crypto.wipe(key)
-            }
-        }
-    }
 
     /**
      * Renames a tag everywhere, merging into an existing target tag when one already exists.
@@ -982,7 +991,8 @@ class VaultRepository(
             val json = JSONObject(String(plaintext, Charsets.UTF_8))
             VaultProfile(
                 name = json.optString("name", "Locker"),
-                email = json.optString("email", "Local vault")
+                email = json.optString("email", "Local vault"),
+                avatarBase64 = json.optString("avatar", "").takeIf { it.isNotBlank() }
             )
         } catch (_: Exception) {
             null
@@ -1133,6 +1143,17 @@ class VaultRepository(
                 fileName = json.optString("fileName"),
                 mimeType = json.optString("mimeType"),
                 sizeBytes = json.optLong("sizeBytes", 0),
+                takenAt = json.optLong("takenAt", 0L).coerceAtLeast(0L),
+                width = json.optInt("width", 0).coerceAtLeast(0),
+                height = json.optInt("height", 0).coerceAtLeast(0),
+                durationMs = json.optLong("durationMs", 0L).coerceAtLeast(0L),
+                mediaDetails = json.optJSONObject("mediaDetails")?.let { objectValue ->
+                    buildMap {
+                        objectValue.keys().forEach { key ->
+                            put(key, objectValue.optString(key))
+                        }
+                    }
+                } ?: emptyMap(),
                 wrappedFileKey = json.optString("fileKey").takeIf { it.isNotBlank() },
                 hasThumbnail = json.optBoolean("hasThumbnail", false),
                 contentHash = json.optString("contentHash"),
@@ -1183,6 +1204,7 @@ class VaultRepository(
                 relationship = json.optString("relationship"),
                 contact = json.optString("contact"),
                 notes = json.optString("notes"),
+                avatarBase64 = json.optString("avatar", "").takeIf { it.isNotBlank() },
                 createdAt = row.createdAt,
                 updatedAt = row.updatedAt
             )
@@ -1204,6 +1226,16 @@ class VaultRepository(
             .put("fileName", item.fileName)
             .put("mimeType", item.mimeType)
             .put("sizeBytes", item.sizeBytes)
+            .put("takenAt", item.takenAt)
+            .put("width", item.width)
+            .put("height", item.height)
+            .put("durationMs", item.durationMs)
+            .put(
+                "mediaDetails",
+                JSONObject().apply {
+                    item.mediaDetails.forEach { (key, value) -> put(key, value) }
+                }
+            )
             .put("fileKey", item.wrappedFileKey ?: "")
             .put("hasThumbnail", item.hasThumbnail)
             .put("contentHash", item.contentHash)
@@ -1283,14 +1315,15 @@ class VaultRepository(
             .toString()
             .toByteArray(Charsets.UTF_8)
 
-    private fun encodeLegacy(entry: LegacyContact): ByteArray =
-        JSONObject()
+    private fun encodeLegacy(entry: LegacyContact): ByteArray {
+        val json = JSONObject()
             .put("name", entry.name)
             .put("relationship", entry.relationship)
             .put("contact", entry.contact)
             .put("notes", entry.notes)
-            .toString()
-            .toByteArray(Charsets.UTF_8)
+        entry.avatarBase64?.let { json.put("avatar", it) }
+        return json.toString().toByteArray(Charsets.UTF_8)
+    }
 
     private fun itemAad(id: String, type: VaultType): ByteArray =
         "locker:item:$id:${type.name}".toByteArray()

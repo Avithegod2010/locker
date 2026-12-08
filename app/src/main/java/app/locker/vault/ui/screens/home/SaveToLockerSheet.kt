@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -22,6 +23,7 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.StickyNote2
 import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -36,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -43,11 +46,12 @@ import app.locker.vault.ui.components.IconTile
 import app.locker.vault.ui.components.LockerCard
 import app.locker.vault.ui.theme.BrandAmber
 import app.locker.vault.ui.theme.BrandBlue
+import app.locker.vault.ui.theme.BrandCoral
 import app.locker.vault.ui.theme.BrandMint
 import app.locker.vault.ui.theme.BrandViolet
 
 enum class AddKind {
-    PHOTO, FILE, NOTE, THING, SECRET, VOICE, SCAN
+    PHOTO, FILE, NOTE, THING, SECRET, VOICE, SCAN, CONTACT
 }
 
 private data class AddOption(
@@ -63,6 +67,7 @@ private val options = listOf(
     AddOption(AddKind.FILE, "File", "Upload important documents safely.", Icons.Rounded.Description, BrandBlue),
     AddOption(AddKind.NOTE, "Note", "Write down thoughts and instructions.", Icons.Rounded.StickyNote2, BrandAmber),
     AddOption(AddKind.THING, "Thing", "Save locations of real-world items.", Icons.Rounded.Work, BrandBlue),
+    AddOption(AddKind.CONTACT, "Contact", "Keep a trusted person's details and notes.", Icons.Rounded.Person, BrandCoral),
     AddOption(AddKind.SECRET, "Secret", "Preserve account credentials.", Icons.Rounded.Lock, BrandViolet),
     AddOption(AddKind.VOICE, "Voice memo", "Record an encrypted audio note.", Icons.Rounded.Mic, BrandViolet),
     AddOption(AddKind.SCAN, "Scan document", "Photograph pages into one encrypted PDF.", Icons.Rounded.CropFree, BrandMint)
@@ -90,9 +95,11 @@ fun SaveToLockerSheet(
             ) {}
         }
     ) {
+        val maxSheetHeight = (LocalConfiguration.current.screenHeightDp * 0.8f).dp
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(max = maxSheetHeight)
                 .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
                 .padding(start = 20.dp, end = 20.dp, bottom = 20.dp)
@@ -130,23 +137,23 @@ fun SaveToLockerSheet(
                     }
                 }
             }
-            Spacer(Modifier.height(20.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Spacer(Modifier.height(14.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 options.forEach { option ->
                     LockerCard(
                         onClick = {
                             onDismiss()
                             onSelect(option.kind)
                         },
-                        shape = RoundedCornerShape(24.dp),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                        shape = RoundedCornerShape(22.dp),
+                        contentPadding = PaddingValues(horizontal = 15.dp, vertical = 11.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             IconTile(
                                 icon = option.icon,
                                 tint = option.tint,
-                                size = 48.dp
+                                size = 44.dp
                             )
                             Spacer(Modifier.width(14.dp))
                             Column(modifier = Modifier.weight(1f)) {

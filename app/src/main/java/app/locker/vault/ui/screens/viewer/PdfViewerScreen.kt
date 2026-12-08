@@ -3,7 +3,6 @@ package app.locker.vault.ui.screens.viewer
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
-import android.os.ParcelFileDescriptor
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -49,6 +48,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.locker.vault.core.Ocr
+import app.locker.vault.data.EncryptedProxyFile
 import app.locker.vault.data.PdfTextIndex
 import app.locker.vault.ui.LocalAppContainer
 import app.locker.vault.ui.components.BackTopBar
@@ -67,6 +67,7 @@ fun PdfViewerScreen(itemId: String, onBack: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var totalPages by remember { mutableStateOf(0) }
     var tempFile by remember { mutableStateOf<File?>(null) }
+    var preparingTools by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var indexing by remember { mutableStateOf(false) }
@@ -83,18 +84,20 @@ fun PdfViewerScreen(itemId: String, onBack: () -> Unit) {
             error = "This document isn't available."
             return@LaunchedEffect
         }
-        val file = withContext(Dispatchers.IO) {
-            runCatching { app.repository.decryptToShareCache(current) }.getOrNull()
-        }
-        if (file == null) {
-            error = "Could not decrypt this PDF."
-            return@LaunchedEffect
-        }
-        tempFile = file
+        // Render straight from the encrypted blob through a seekable proxy descriptor.
+        // No plaintext PDF is written to the cache for viewing.
         val result = withContext(Dispatchers.IO) {
             runCatching {
-                ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
-                    PdfRenderer(descriptor).use { renderer ->
+                val reader = app.repository.openStreamingReader(current)
+                    ?: error("Could not decrypt this PDF.")
+                val descriptor = try {
+                    EncryptedProxyFile.open(context, reader)
+                } catch (t: Throwable) {
+                    reader.close()
+                    throw t
+                }
+                descriptor.use { source ->
+                    PdfRenderer(source).use { renderer ->
                         totalPages = renderer.pageCount
                         val output = mutableListOf<Bitmap>()
                         val limit = minOf(renderer.pageCount, MAX_PAGES)
@@ -129,14 +132,52 @@ fun PdfViewerScreen(itemId: String, onBack: () -> Unit) {
         }
     }
 
+    fun openTools() {
+        val current = item ?: return
+        if (preparingTools) return
+        preparingTools = true
+        scope.launch {
+            // PDF surgery needs a real file; decrypt only when the user explicitly asks for it.
+            val file = withContext(Dispatchers.IO) {
+                runCatching { app.repository.decryptToShareCache(current) }.getOrNull()
+            }
+            preparingTools = false
+            if (file == null) {
+                android.widget.Toast.makeText(
+                    context,
+                    "Could not prepare this PDF for editing",
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+            } else {
+                tempFile = file
+                showTools = true
+            }
+        }
+    }
+
     fun indexText() {
-        val file = tempFile ?: return
         val current = item ?: return
         if (indexing) return
         indexing = true
         indexMessage = null
         scope.launch {
-            val result = Ocr.indexPdf(context, android.net.Uri.fromFile(file))
+            val result = withContext(Dispatchers.IO) {
+                val reader = app.repository.openStreamingReader(current)
+                    ?: return@withContext null
+                val descriptor = runCatching { EncryptedProxyFile.open(context, reader) }
+                    .getOrElse {
+                        reader.close()
+                        return@withContext null
+                    }
+                descriptor.use { source ->
+                    Ocr.indexPdfFromDescriptor(source)
+                }
+            }
+            if (result == null) {
+                indexMessage = "Could not open this PDF on this device."
+                indexing = false
+                return@launch
+            }
             if (result.text.isBlank()) {
                 indexMessage = "No readable text in the first ${PdfTextIndex.DEFAULT_MAX_PAGES} pages. " +
                     "This PDF may be image-only or protected."
@@ -161,14 +202,22 @@ fun PdfViewerScreen(itemId: String, onBack: () -> Unit) {
             onBack = onBack,
             actions = {
                 val current = item
-                val source = tempFile
-                if (current != null && source != null) {
-                    IconButton(onClick = { showTools = true }) {
-                        Icon(
-                            Icons.Rounded.Build,
-                            contentDescription = "PDF tools",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                if (current != null) {
+                    if (preparingTools) {
+                        CircularProgressIndicator(
+                            strokeWidth = 2.dp,
+                            modifier = Modifier
+                                .padding(12.dp)
+                                .size(20.dp)
                         )
+                    } else {
+                        IconButton(onClick = { openTools() }) {
+                            Icon(
+                                Icons.Rounded.Build,
+                                contentDescription = "PDF tools",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }

@@ -606,7 +606,10 @@ fun ItemDetailScreen(
                     }
                 }
 
-                if (item.fields.isNotEmpty()) {
+                val customFields = item.fields.filterNot {
+                    it.label.equals("waveform", ignoreCase = true)
+                }
+                if (customFields.isNotEmpty()) {
                     Spacer(Modifier.height(22.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
@@ -615,7 +618,7 @@ fun ItemDetailScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.weight(1f)
                         )
-                        if (item.fields.any { it.sensitive }) {
+                        if (customFields.any { it.sensitive }) {
                             TextButton(onClick = { revealFields = !revealFields }) {
                                 Text(
                                     if (revealFields) "Hide" else "Reveal",
@@ -625,7 +628,7 @@ fun ItemDetailScreen(
                         }
                     }
                     Spacer(Modifier.height(4.dp))
-                    item.fields.forEach { field ->
+                    customFields.forEach { field ->
                         Surface(
                             shape = RoundedCornerShape(20.dp),
                             color = MaterialTheme.colorScheme.surfaceContainer,
@@ -1595,7 +1598,7 @@ private fun FileDetail(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        "Decrypted into a short-lived cache only while you watch.",
+                        "Streamed from the encrypted vault — never written to disk.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,

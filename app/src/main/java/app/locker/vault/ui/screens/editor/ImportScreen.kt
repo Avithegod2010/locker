@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
@@ -28,6 +29,7 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -35,6 +37,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -53,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.locker.vault.core.Formatting
 import app.locker.vault.data.PickedFileInfo
+import app.locker.vault.data.DuplicateMediaException
 import app.locker.vault.data.VaultType
 import app.locker.vault.ui.LocalAppContainer
 import app.locker.vault.ui.components.IconTile
@@ -91,6 +95,7 @@ fun ImportScreen(
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var autoOpened by rememberSaveable { mutableStateOf(false) }
+    var processed by remember { mutableIntStateOf(0) }
 
     fun applyPicks(uris: List<Uri>) {
         val values = uris.distinct().map { PickedMedia(it, app.fileStore.describe(it)) }
@@ -118,6 +123,13 @@ fun ImportScreen(
         applyPicks(picked)
     }
 
+    val galleryLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(50)
+    ) { picked ->
+        app.session.endExternalActivity()
+        applyPicks(picked)
+    }
+
     fun pick() {
         app.session.beginExternalActivity()
         runCatching {
@@ -134,6 +146,18 @@ fun ImportScreen(
         }
     }
 
+    fun pickGallery() {
+        app.session.beginExternalActivity()
+        runCatching {
+            galleryLauncher.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+            )
+        }.onFailure {
+            app.session.endExternalActivity()
+            pick()
+        }
+    }
+
     LaunchedEffect(Unit) {
         val shared = app.pendingImport.value
         if (shared.isNotEmpty()) {
@@ -143,7 +167,7 @@ fun ImportScreen(
         } else if (!autoOpened) {
             autoOpened = true
             delay(250)
-            pick()
+            if (type == VaultType.PHOTO) pickGallery() else pick()
         }
     }
 
@@ -152,13 +176,20 @@ fun ImportScreen(
         onBack = onBack,
         saveEnabled = picks.isNotEmpty(),
         saving = saving,
-        saveLabel = if (saving) "Encrypting…" else "Save",
+        saveLabel = when {
+            saving && picks.isNotEmpty() ->
+                "Encrypting ${processed.coerceAtMost(picks.size)}/${picks.size}"
+            saving -> "Encrypting…"
+            else -> "Save"
+        },
         onSave = {
             if (picks.isNotEmpty() && !saving) {
                 saving = true
                 error = null
+                processed = 0
                 scope.launch {
                     var saved = 0
+                    var duplicates = 0
                     var failure: String? = null
                     picks.forEachIndexed { index, media ->
                         val itemTitle = when {
@@ -175,19 +206,53 @@ fun ImportScreen(
                             },
                             title = itemTitle,
                             collectionIds = selectedCollections.toList(),
-                            favorite = favorite
+                            favorite = favorite,
+                            skipDuplicates = true
                         )
                         result.onSuccess { saved++ }
-                            .onFailure { failure = it.message ?: "Could not import ${media.info.displayName}" }
+                            .onFailure { cause ->
+                                if (cause is DuplicateMediaException) {
+                                    duplicates++
+                                } else {
+                                    failure = cause.message
+                                        ?: "Could not import ${media.info.displayName}"
+                                }
+                            }
+                        processed = index + 1
                     }
                     saving = false
-                    if (saved == picks.size) {
+                    if (saved + duplicates == picks.size) {
+                        if (duplicates > 0) {
+                            android.widget.Toast.makeText(
+                                context,
+                                if (saved == 0) {
+                                    "Already in your vault — nothing duplicated"
+                                } else {
+                                    "Imported $saved, skipped $duplicates already in the vault"
+                                },
+                                android.widget.Toast.LENGTH_LONG
+                            ).show()
+                        } else if (
+                            saved > 0 &&
+                            type == VaultType.PHOTO &&
+                            !app.preferences.settings.value.photosInList
+                        ) {
+                            android.widget.Toast.makeText(
+                                context,
+                                if (saved == 1) "Saved to Photos" else "Saved $saved items to Photos",
+                                android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                        }
                         onBack()
                     } else {
-                        error = if (saved == 0) {
+                        error = if (saved == 0 && duplicates == 0) {
                             failure ?: "Could not import the selected item"
                         } else {
-                            "Imported $saved of ${picks.size}. $failure"
+                            buildString {
+                                append("Imported $saved of ${picks.size}.")
+                                if (duplicates > 0) append(" Skipped $duplicates duplicates.")
+                                failure?.let { append(" $it") }
+                            }
                         }
                     }
                 }
@@ -195,6 +260,22 @@ fun ImportScreen(
         }
     ) {
         Spacer(Modifier.height(14.dp))
+        if (saving && picks.isNotEmpty()) {
+            Column(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+                Text(
+                    "Encrypting ${processed.coerceAtMost(picks.size)} of ${picks.size}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(6.dp))
+                LinearProgressIndicator(
+                    progress = {
+                        if (picks.isEmpty()) 0f else processed.toFloat() / picks.size
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
         if (picks.isEmpty()) {
             Surface(
                 shape = RoundedCornerShape(26.dp),
@@ -231,7 +312,7 @@ fun ImportScreen(
                     Spacer(Modifier.height(6.dp))
                     Text(
                         if (type == VaultType.PHOTO) {
-                            "Pick up to 20 photos or videos. They are encrypted on this device before saving."
+                            "Pick up to 50 photos or videos. They are encrypted on this device before saving."
                         } else {
                             "Pick one or more files. They are encrypted on this device before saving."
                         },
@@ -241,16 +322,23 @@ fun ImportScreen(
                     )
                     Spacer(Modifier.height(18.dp))
                     Surface(
-                        onClick = { pick() },
+                        onClick = {
+                            if (type == VaultType.PHOTO) pickGallery() else pick()
+                        },
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary
                     ) {
                         Text(
-                            "Browse",
+                            if (type == VaultType.PHOTO) "Browse gallery" else "Browse files",
                             style = MaterialTheme.typography.labelLarge,
                             modifier = Modifier.padding(horizontal = 26.dp, vertical = 12.dp)
                         )
+                    }
+                    if (type == VaultType.PHOTO) {
+                        TextButton(onClick = { pick() }) {
+                            Text("Browse files instead", color = MaterialTheme.colorScheme.primary)
+                        }
                     }
                 }
             }
@@ -330,8 +418,17 @@ fun ImportScreen(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
-                TextButton(onClick = { pick() }) {
-                    Text("Change", color = MaterialTheme.colorScheme.primary)
+                if (type == VaultType.PHOTO) {
+                    TextButton(onClick = { pick() }) {
+                        Text("Files", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    TextButton(onClick = { pickGallery() }) {
+                        Text("Change", color = MaterialTheme.colorScheme.primary)
+                    }
+                } else {
+                    TextButton(onClick = { pick() }) {
+                        Text("Change", color = MaterialTheme.colorScheme.primary)
+                    }
                 }
             }
 

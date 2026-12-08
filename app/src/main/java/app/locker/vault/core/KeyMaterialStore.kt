@@ -57,6 +57,52 @@ class KeyMaterialStore(context: Context, prefsName: String = "locker_key_materia
     }
 
     /**
+     * Adopts an existing master key recovered from a verified backup into a fresh install.
+     * The key is never regenerated: every encrypted item and file in the archive remains
+     * decryptable. Only the password wrap and the recovery wrap are new, so the user chooses a
+     * new password and gets a new recovery code while the vault content is preserved.
+     *
+     * Returns the newly generated recovery code, which must be shown and confirmed exactly once.
+     */
+    fun adoptMasterKey(masterKey: ByteArray, password: CharArray): String {
+        require(password.size >= 10) { "Use at least 10 characters for your vault password" }
+        val passwordSalt = Crypto.randomBytes(Crypto.SALT_BYTES)
+        val passwordKey = Crypto.deriveKey(password, passwordSalt)
+        val passwordWrapped = Crypto.encrypt(passwordKey, masterKey, AAD_PASSWORD)
+        Crypto.wipe(passwordKey)
+
+        val (recoverySecret, recoveryCode) = Base32.createRecoverySecret()
+        val recoverySalt = Crypto.randomBytes(Crypto.SALT_BYTES)
+        val recoveryKey = Crypto.deriveKey(recoverySecret, recoverySalt)
+        val recoveryWrapped = Crypto.encrypt(recoveryKey, masterKey, AAD_RECOVERY)
+        Crypto.wipe(recoveryKey, recoverySecret)
+
+        try {
+            prefs.edit()
+                .putInt(KEY_KDF_VERSION, Crypto.kdfVersion)
+                .putString(KEY_PASSWORD_SALT, Crypto.b64encode(passwordSalt))
+                .putString(KEY_WRAPPED_MASTER, Crypto.b64encode(passwordWrapped))
+                .putInt(KEY_RECOVERY_KDF_VERSION, Crypto.kdfVersion)
+                .putString(KEY_RECOVERY_SALT, Crypto.b64encode(recoverySalt))
+                .putString(KEY_RECOVERY_WRAPPED, Crypto.b64encode(recoveryWrapped))
+                .putString(
+                    KEY_RECOVERY_CODE_COPY,
+                    Crypto.b64encode(
+                        Crypto.encrypt(
+                            masterKey,
+                            recoveryCode.toByteArray(Charsets.UTF_8),
+                            AAD_RECOVERY_COPY
+                        )
+                    )
+                )
+                .commit()
+            return recoveryCode
+        } finally {
+            Crypto.wipe(passwordWrapped, recoveryWrapped)
+        }
+    }
+
+    /**
      * The recovery code itself is kept encrypted under the vault master key so an unlocked user
      * can retrieve it later (e.g. after a process death during onboarding). It is never written
      * in the clear and is removed by [wipe].

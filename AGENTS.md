@@ -8,7 +8,7 @@ Locker is a **fully offline, local-first Android vault** for secrets, notes, rea
 
 Non-negotiable product constraints:
 
-- **No INTERNET permission**, no account, no cloud, no sync, no telemetry.
+- **Network access is optional and off by default**; when enabled it is limited to update checks/downloads and explicit cloud backup. No account, no telemetry, and vault contents are never uploaded.
 - Everything is encrypted on-device before it is written to disk.
 - The app must remain usable with the system back gesture and one-handed phone use.
 - Same release signing key forever. Never change the keystore or applicationId.
@@ -65,6 +65,28 @@ The host has ~8 GB RAM. Other Gradle builds (other projects, Android Studio auto
 4. Never enable R8 for release on this host. R8 stays disabled; the APK is large and unobfuscated.
 
 APK output: `app/build/outputs/apk/release/app-release.apk`.
+
+## Install every build on the phone (standing instruction)
+
+After every cloud build of Locker, install the artifact on Anish's phone automatically, before
+reporting the build. Prefer the one-step script, which builds, downloads, and installs:
+
+```powershell
+powershell -File scripts/build-and-install.ps1
+```
+
+For a build that was already dispatched, install by request id:
+
+```powershell
+powershell -File scripts/install-last-build.ps1 -RequestId <request-id>
+```
+
+- To update the installed app, build `--kind release-apk-signed --signing-profile locker`
+  (certificate `96fb04402dbea1109402e6755e1b1187f393d632f0835d4a790b0ad083420867`).
+  Debug APKs install separately as `app.locker.vault.debug`.
+- The script rediscovers the wireless-ADB port through `adb mdns services` and runs
+  `adb install -r`, which preserves the vault. Never uninstall, `pm clear`, or downgrade.
+- If no phone is reachable, report that instead of skipping silently.
 
 ## Release checklist
 

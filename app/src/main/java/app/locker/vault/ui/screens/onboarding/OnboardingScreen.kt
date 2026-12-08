@@ -53,6 +53,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -121,6 +122,7 @@ fun OnboardingScreen() {
             if (result is UnlockResult.Success) {
                 app.seedTrialContent()
                 app.preferences.setTrialVault(true)
+                app.preferences.setTrialSampleOnly(true)
                 app.preferences.startTrialClock()
                 app.session.completeOnboarding()
                 showTrialConfirm = false
@@ -147,22 +149,23 @@ fun OnboardingScreen() {
             },
             label = "onboarding"
         ) { index ->
-            if (index == 0) {
-                WelcomePage(
+            when (index) {
+                0 -> WelcomePage(
                     onContinue = { page = 1 },
+                    onRestore = { page = 2 },
                     onTrial = {
                         trialError = null
                         showTrialConfirm = true
                     }
                 )
-            } else {
-                CreatePasswordPage(
+                1 -> CreatePasswordPage(
                     onBack = { page = 0 },
                     onTrial = {
                         trialError = null
                         showTrialConfirm = true
                     }
                 )
+                else -> RestoreVaultScreen(onBack = { page = 0 })
             }
         }
     }
@@ -259,7 +262,7 @@ private fun OnboardingBackdrop() {
 }
 
 @Composable
-private fun WelcomePage(onContinue: () -> Unit, onTrial: () -> Unit) {
+private fun WelcomePage(onContinue: () -> Unit, onRestore: () -> Unit, onTrial: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -310,9 +313,13 @@ private fun WelcomePage(onContinue: () -> Unit, onTrial: () -> Unit) {
         Spacer(Modifier.height(34.dp))
         PrimaryButton(text = "Create your vault", onClick = onContinue)
         Spacer(Modifier.height(10.dp))
+        OutlinedButton(onClick = onRestore, modifier = Modifier.fillMaxWidth()) {
+            Text("Restore an existing vault")
+        }
+        Spacer(Modifier.height(6.dp))
         TextButton(onClick = onTrial) {
             Text(
-                "Just exploring? Try a temporary vault",
+                "Just exploring? Try a sample vault",
                 color = MaterialTheme.colorScheme.primary,
                 style = MaterialTheme.typography.labelLarge
             )

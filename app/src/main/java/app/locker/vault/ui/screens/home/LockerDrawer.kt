@@ -16,30 +16,28 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Archive
+import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Sell
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -47,30 +45,34 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.locker.vault.BuildConfig
 import app.locker.vault.core.Formatting
-import app.locker.vault.ui.components.DashedAddChip
 import app.locker.vault.ui.components.IconTile
 import app.locker.vault.ui.components.LockerCard
+import app.locker.vault.ui.components.ProfileAvatar
 import app.locker.vault.ui.navigation.Routes
 import app.locker.vault.ui.theme.BrandAmber
 import app.locker.vault.ui.theme.BrandBlue
 import app.locker.vault.ui.theme.BrandCoral
 import app.locker.vault.ui.theme.BrandMint
-import app.locker.vault.ui.theme.BrandViolet
 
 @Composable
 fun DrawerContent(
     profileName: String,
     profileEmail: String,
+    avatarBase64: String?,
     itemCount: Int,
     totalBytes: Long,
     trialVault: Boolean,
+    networkEnabled: Boolean,
     onClose: () -> Unit,
     onSearch: () -> Unit,
+    onToggleNetwork: (Boolean) -> Unit,
     onNavigate: (String) -> Unit,
     onLock: () -> Unit
 ) {
@@ -92,17 +94,33 @@ fun DrawerContent(
                     tint = MaterialTheme.colorScheme.onSurface
                 )
             }
-            Text(
-                text = profileEmail.ifBlank { profileName },
-                style = MaterialTheme.typography.headlineSmall.copy(
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = (-0.4).sp
-                ),
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
+            ProfileAvatar(
+                avatarBase64 = avatarBase64,
+                name = profileName,
+                size = 36.dp
             )
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = profileEmail.ifBlank { profileName },
+                    style = MaterialTheme.typography.headlineSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.4).sp
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (profileName.isNotBlank() && profileName != profileEmail) {
+                    Text(
+                        text = profileName,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
             IconButton(onClick = onSearch) {
                 Icon(
                     Icons.Rounded.Search,
@@ -122,132 +140,141 @@ fun DrawerContent(
             StatsCard(itemCount = itemCount, totalBytes = totalBytes)
             Spacer(Modifier.height(14.dp))
 
-        LockerCard(
-            onClick = { onNavigate(Routes.LEGACY) },
-            shape = RoundedCornerShape(24.dp),
-            contentPadding = PaddingValues(horizontal = 17.dp, vertical = 17.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconTile(
-                    icon = Icons.Rounded.FavoriteBorder,
-                    tint = BrandCoral,
-                    size = 42.dp,
-                    iconSize = 21.dp
-                )
-                Spacer(Modifier.width(14.dp))
-                Text(
-                    "Legacy",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.onSurface,
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                HalfCard(
+                    icon = Icons.Rounded.Folder,
+                    tint = BrandMint,
+                    title = "Collections",
+                    onClick = { onNavigate(Routes.COLLECTIONS) },
                     modifier = Modifier.weight(1f)
                 )
-                Icon(
-                    Icons.Rounded.ChevronRight,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp)
+                HalfCard(
+                    icon = Icons.Rounded.Delete,
+                    tint = BrandCoral,
+                    title = "Trash",
+                    onClick = { onNavigate(Routes.TRASH) },
+                    modifier = Modifier.weight(1f)
                 )
             }
-        }
-        Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            HalfCard(
-                icon = Icons.Rounded.Folder,
-                tint = BrandMint,
-                title = "Collections",
-                onClick = { onNavigate(Routes.COLLECTIONS) },
-                modifier = Modifier.weight(1f)
-            )
-            HalfCard(
-                icon = Icons.Rounded.Delete,
-                tint = BrandCoral,
-                title = "Trash",
-                onClick = { onNavigate(Routes.TRASH) },
-                modifier = Modifier.weight(1f)
-            )
-        }
-        Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(18.dp))
 
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            DrawerRow(Icons.Rounded.Person, "Account", { onNavigate(Routes.ACCOUNT) })
-            DrawerRow(Icons.Rounded.Sell, "Tags", { onNavigate(Routes.TAGS) })
-            DrawerRow(Icons.Rounded.Archive, "Archive", { onNavigate(Routes.ARCHIVE) })
-            DrawerRow(Icons.Rounded.PlayCircle, "Photo slideshow", { onNavigate(Routes.SLIDESHOW) })
-            DrawerRow(Icons.Rounded.Shield, "Security", { onNavigate(Routes.SECURITY) })
-            DrawerRow(Icons.Rounded.Palette, "Appearance", { onNavigate(Routes.APPEARANCE) })
-            DrawerRow(Icons.Rounded.Settings, "General", { onNavigate(Routes.GENERAL) })
-            DrawerRow(Icons.Rounded.Info, "About", { onNavigate(Routes.ABOUT) })
-        }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                DrawerRow(Icons.Rounded.Person, "Account", { onNavigate(Routes.ACCOUNT) })
+                DrawerRow(Icons.Rounded.Sell, "Tags", { onNavigate(Routes.TAGS) })
+                DrawerRow(Icons.Rounded.Archive, "Archive", { onNavigate(Routes.ARCHIVE) })
+                DrawerRow(Icons.Rounded.PhotoLibrary, "Photos", { onNavigate(Routes.GALLERY) })
+                DrawerRow(Icons.Rounded.Settings, "Settings", { onNavigate(Routes.SETTINGS) })
+            }
 
-        if (trialVault) {
+            Spacer(Modifier.height(12.dp))
             Surface(
-                onClick = { onNavigate(Routes.SECURITY) },
-                shape = RoundedCornerShape(18.dp),
-                color = BrandAmber.copy(alpha = 0.16f),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 10.dp)
+                shape = RoundedCornerShape(20.dp),
+                color = if (networkEnabled) BrandMint.copy(alpha = 0.14f)
+                else MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        Icons.Rounded.Info,
+                        if (networkEnabled) Icons.Rounded.Wifi else Icons.Rounded.WifiOff,
                         contentDescription = null,
-                        tint = BrandAmber,
-                        modifier = Modifier.size(18.dp)
+                        tint = if (networkEnabled) BrandMint else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(19.dp)
                     )
-                    Spacer(Modifier.width(9.dp))
+                    Spacer(Modifier.width(11.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
-                            "TEMPORARY VAULT",
-                            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.1.sp),
-                            color = BrandAmber
+                            if (networkEnabled) "Internet on" else "Internet off",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            "Default password · tap to change",
+                            if (networkEnabled) {
+                                "Updates and cloud backup can use the network."
+                            } else {
+                                "Tap to allow update checks and cloud backup."
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                    Switch(checked = networkEnabled, onCheckedChange = onToggleNetwork)
                 }
             }
-        }
+            Spacer(Modifier.height(8.dp))
 
-        Spacer(Modifier.height(18.dp))
-        LockerCard(
-            onClick = onLock,
-            shape = RoundedCornerShape(22.dp),
-            contentPadding = PaddingValues(horizontal = 17.dp, vertical = 14.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    Icons.Rounded.Lock,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(19.dp)
-                )
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    "Lock vault now",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
+            if (trialVault) {
+                Surface(
+                    onClick = { onNavigate(Routes.SECURITY_UNLOCK) },
+                    shape = RoundedCornerShape(18.dp),
+                    color = BrandAmber.copy(alpha = 0.16f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Rounded.Info,
+                            contentDescription = null,
+                            tint = BrandAmber,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(9.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "TEMPORARY VAULT",
+                                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.1.sp),
+                                color = BrandAmber
+                            )
+                            Text(
+                                "Default password · tap to change",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
             }
-        }
-        Spacer(Modifier.height(12.dp))
-        Text(
-            "Locker 1.9.0 · No network permission",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 12.dp),
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center
-        )
+
+            Spacer(Modifier.height(18.dp))
+            LockerCard(
+                onClick = onLock,
+                shape = RoundedCornerShape(22.dp),
+                contentPadding = PaddingValues(horizontal = 17.dp, vertical = 14.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        Icons.Rounded.Lock,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(19.dp)
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        "Lock vault now",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "Locker ${BuildConfig.VERSION_NAME} · ${if (networkEnabled) "Internet on" else "Offline by default"}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
         }
     }
 }
@@ -340,7 +367,7 @@ private fun StatsCard(itemCount: Int, totalBytes: Long) {
 
 @Composable
 private fun HalfCard(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     tint: Color,
     title: String,
     onClick: () -> Unit,
@@ -372,14 +399,12 @@ private fun HalfCard(
 
 @Composable
 private fun DrawerRow(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     title: String,
     onClick: () -> Unit
 ) {
     val tint = when (title) {
-        "Security" -> BrandBlue
-        "Appearance" -> BrandViolet
-        "General" -> BrandAmber
+        "Settings" -> BrandBlue
         "Account" -> BrandMint
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }

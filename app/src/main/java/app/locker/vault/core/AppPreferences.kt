@@ -25,7 +25,15 @@ enum class SortMode(val storageValue: String) {
 
 data class AppSettings(
     val onboardingComplete: Boolean = false,
+    /** Legacy field kept for backup compatibility; [themeId] is authoritative. */
     val themeMode: ThemeMode = ThemeMode.DARK,
+    /** Built-in palette id such as "midnight", "paper", or a "custom-…" id. */
+    val themeId: String = ThemeIds.MIDNIGHT,
+    /** Follow the system light/dark setting and use the last theme of that family. */
+    val followSystem: Boolean = false,
+    val lightThemeId: String = ThemeIds.DAYLIGHT,
+    val darkThemeId: String = ThemeIds.MIDNIGHT,
+    val customThemesJson: String = "[]",
     val dynamicColor: Boolean = false,
     val accentId: String = Accent.ID_DEFAULT,
     val trueBlack: Boolean = false,
@@ -49,6 +57,16 @@ data class AppSettings(
     val autoBackupTreeUri: String = "",
     val autoBackupKeep: Int = 5,
     val autoBackupLastAt: Long = 0L,
+    /** Last backup that passed *full* verification, not just a header read. */
+    val autoBackupLastVerifiedAt: Long = 0L,
+    val autoBackupLastSizeBytes: Long = 0L,
+    /** Generic failure category only; never a path, item title, password or recovery code. */
+    val autoBackupLastError: String = "",
+    val autoBackupFailureCount: Int = 0,
+    /** Names of snapshots verified for this vault; retention never deletes anything else. */
+    val autoBackupVerifiedNames: Set<String> = emptySet(),
+    /** True while the sample-only trial vault is still protected by the public password. */
+    val trialSampleOnly: Boolean = false,
     val duressSalt: String = "",
     val duressVerifier: String = "",
     val duressFastVerifier: Boolean = false,
@@ -61,7 +79,24 @@ data class AppSettings(
     /** True once the first-run tour inside a trial vault has been dismissed. */
     val trialTourSeen: Boolean = false,
     val tamperDetected: Boolean = false,
-    val legacyVideosMigrated: Boolean = false
+    val legacyVideosMigrated: Boolean = false,
+    /**
+     * versionCode the user has already been shown in the post-update notes. The default is the
+     * last release before this feature existed, so upgrading from 1.11.0 shows the 1.12.0 notes.
+     */
+    val lastSeenVersionCode: Int = 13,
+    /** Epoch millis until which home-screen warnings are temporarily hidden. */
+    val warningSnoozedUntil: Long = 0L,
+    /** App-level network switch. Every network feature checks this before running. */
+    val networkEnabled: Boolean = false,
+    /** Show folders (collections) instead of individual items on the home screen. */
+    val homeFolderOnly: Boolean = false,
+    /** Show photos and videos in the ordinary item list as well as in the gallery. */
+    val photosInList: Boolean = false,
+    /** Blur photo and video thumbnails in the gallery until they are opened. */
+    val blurPhotoPreviews: Boolean = false,
+    /** The welcome guide has been completed (or skipped) once. */
+    val onboardingGuideSeen: Boolean = false
 )
 
 /** Launcher disguise chosen by the user; see [DisguiseManager]. */
@@ -77,17 +112,45 @@ object Accent {
     const val ID_DEFAULT = "blue"
 }
 
+object ThemeIds {
+    const val DAYLIGHT = "daylight"
+    const val MIDNIGHT = "midnight"
+}
+
 /**
  * Non-secret preferences. Secret material lives in [KeyMaterialStore] and is always wrapped.
  */
 class AppPreferences(context: Context) {
     private val prefs = context.getSharedPreferences("locker_settings", Context.MODE_PRIVATE)
+
+    init {
+        // One-time migration. Existing installs already know the app, so only a fresh install
+        // (where onboarding is not complete yet) gets the new welcome guide. A user who already
+        // finished onboarding can still replay it from General → Show welcome guide.
+        if (!prefs.contains("onboarding_guide_seen")) {
+            prefs.edit()
+                .putBoolean(
+                    "onboarding_guide_seen",
+                    prefs.getBoolean("onboarding_complete", false)
+                )
+                .apply()
+        }
+    }
+
     private val _settings = MutableStateFlow(read())
     val settings: StateFlow<AppSettings> = _settings.asStateFlow()
 
-    private fun read(): AppSettings = AppSettings(
+    private fun read(): AppSettings {
+        val legacyMode = ThemeMode.from(prefs.getString("theme_mode", null))
+        return AppSettings(
         onboardingComplete = prefs.getBoolean("onboarding_complete", false),
-        themeMode = ThemeMode.from(prefs.getString("theme_mode", null)),
+        themeMode = legacyMode,
+        themeId = prefs.getString("theme_id", null)
+            ?: if (legacyMode == ThemeMode.LIGHT) ThemeIds.DAYLIGHT else ThemeIds.MIDNIGHT,
+        followSystem = prefs.getBoolean("follow_system", legacyMode == ThemeMode.SYSTEM),
+        lightThemeId = prefs.getString("light_theme_id", null) ?: ThemeIds.DAYLIGHT,
+        darkThemeId = prefs.getString("dark_theme_id", null) ?: ThemeIds.MIDNIGHT,
+        customThemesJson = prefs.getString("custom_themes", null) ?: "[]",
         dynamicColor = prefs.getBoolean("dynamic_color", false),
         accentId = prefs.getString("accent_id", null) ?: Accent.ID_DEFAULT,
         trueBlack = prefs.getBoolean("true_black", false),
@@ -111,6 +174,13 @@ class AppPreferences(context: Context) {
         autoBackupTreeUri = prefs.getString("auto_backup_tree", null).orEmpty(),
         autoBackupKeep = prefs.getInt("auto_backup_keep", 5),
         autoBackupLastAt = prefs.getLong("auto_backup_last_at", 0L),
+        autoBackupLastVerifiedAt = prefs.getLong("auto_backup_last_verified_at", 0L),
+        autoBackupLastSizeBytes = prefs.getLong("auto_backup_last_size", 0L),
+        autoBackupLastError = prefs.getString("auto_backup_last_error", null).orEmpty(),
+        autoBackupFailureCount = prefs.getInt("auto_backup_failure_count", 0),
+        autoBackupVerifiedNames = prefs.getStringSet("auto_backup_verified_names", emptySet())
+            ?: emptySet(),
+        trialSampleOnly = prefs.getBoolean("trial_sample_only", false),
         duressSalt = prefs.getString("duress_salt", null).orEmpty(),
         duressVerifier = prefs.getString("duress_verifier", null).orEmpty(),
         duressFastVerifier = prefs.getBoolean("duress_fast_verifier", false),
@@ -121,8 +191,16 @@ class AppPreferences(context: Context) {
         trialStartedAt = prefs.getLong("trial_started_at", 0L),
         trialTourSeen = prefs.getBoolean("trial_tour_seen", false),
         tamperDetected = prefs.getBoolean("tamper_detected", false),
-        legacyVideosMigrated = prefs.getBoolean("legacy_videos_migrated", false)
-    )
+        legacyVideosMigrated = prefs.getBoolean("legacy_videos_migrated", false),
+        lastSeenVersionCode = prefs.getInt("last_seen_version_code", 13),
+        warningSnoozedUntil = prefs.getLong("warning_snoozed_until", 0L),
+        networkEnabled = prefs.getBoolean("network_enabled", false),
+        homeFolderOnly = prefs.getBoolean("home_folder_only", false),
+        photosInList = prefs.getBoolean("photos_in_list", false),
+        blurPhotoPreviews = prefs.getBoolean("blur_photo_previews", false),
+        onboardingGuideSeen = prefs.getBoolean("onboarding_guide_seen", false)
+        )
+    }
 
     private fun update(block: android.content.SharedPreferences.Editor.() -> Unit) {
         prefs.edit().apply(block).apply()
@@ -130,7 +208,52 @@ class AppPreferences(context: Context) {
     }
 
     fun setOnboardingComplete(value: Boolean) = update { putBoolean("onboarding_complete", value) }
-    fun setThemeMode(mode: ThemeMode) = update { putString("theme_mode", mode.storageValue) }
+    fun setThemeMode(mode: ThemeMode) = update {
+        putString("theme_mode", mode.storageValue)
+        when (mode) {
+            ThemeMode.LIGHT -> {
+                putString("theme_id", ThemeIds.DAYLIGHT)
+                putBoolean("follow_system", false)
+            }
+            ThemeMode.DARK -> {
+                putString("theme_id", ThemeIds.MIDNIGHT)
+                putBoolean("follow_system", false)
+            }
+            ThemeMode.SYSTEM -> putBoolean("follow_system", true)
+        }
+    }
+
+    fun selectTheme(id: String, isDark: Boolean) = update {
+        putString("theme_id", id)
+        putBoolean("follow_system", false)
+        if (isDark) {
+            putString("dark_theme_id", id)
+            putString("theme_mode", ThemeMode.DARK.storageValue)
+        } else {
+            putString("light_theme_id", id)
+            putString("theme_mode", ThemeMode.LIGHT.storageValue)
+        }
+    }
+
+    fun setFollowSystem(value: Boolean) = update { putBoolean("follow_system", value) }
+
+    fun setCustomThemesJson(json: String) = update { putString("custom_themes", json) }
+
+    /** Restores a complete theme state without rewriting the light/dark history. */
+    fun restoreThemeState(
+        themeId: String,
+        followSystem: Boolean,
+        lightThemeId: String,
+        darkThemeId: String,
+        customThemesJson: String
+    ) = update {
+        putString("theme_id", themeId)
+        putBoolean("follow_system", followSystem)
+        putString("light_theme_id", lightThemeId)
+        putString("dark_theme_id", darkThemeId)
+        putString("custom_themes", customThemesJson)
+    }
+
     fun setDynamicColor(value: Boolean) = update { putBoolean("dynamic_color", value) }
     fun setBlockScreenshots(value: Boolean) = update { putBoolean("block_screenshots", value) }
     fun setAutoLockSeconds(value: Int) = update { putInt("auto_lock_seconds", value) }
@@ -167,6 +290,34 @@ class AppPreferences(context: Context) {
     fun setAutoBackupKeep(value: Int) = update { putInt("auto_backup_keep", value.coerceIn(2, 20)) }
     fun setAutoBackupLastAt(value: Long) = update { putLong("auto_backup_last_at", value) }
 
+    fun recordVerifiedBackup(name: String, sizeBytes: Long, at: Long) {
+        val current = HashSet(prefs.getStringSet("auto_backup_verified_names", emptySet()) ?: emptySet())
+        current.add(name)
+        update {
+            putLong("auto_backup_last_verified_at", at)
+            putLong("auto_backup_last_size", sizeBytes)
+            putString("auto_backup_last_error", "")
+            putInt("auto_backup_failure_count", 0)
+            putStringSet("auto_backup_verified_names", current)
+        }
+    }
+
+    fun recordBackupFailure(genericError: String) {
+        val count = prefs.getInt("auto_backup_failure_count", 0) + 1
+        update {
+            putString("auto_backup_last_error", genericError.take(160))
+            putInt("auto_backup_failure_count", count)
+        }
+    }
+
+    fun forgetVerifiedBackup(name: String) {
+        val current = HashSet(prefs.getStringSet("auto_backup_verified_names", emptySet()) ?: emptySet())
+        current.remove(name)
+        update { putStringSet("auto_backup_verified_names", current) }
+    }
+
+    fun setTrialSampleOnly(value: Boolean) = update { putBoolean("trial_sample_only", value) }
+
     fun setDuressCredentials(salt: String, verifier: String) = update {
         putString("duress_salt", salt)
         putString("duress_verifier", verifier)
@@ -196,10 +347,36 @@ class AppPreferences(context: Context) {
         putBoolean("trial_vault", false)
         putLong("trial_started_at", 0L)
         putBoolean("trial_tour_seen", false)
+        putBoolean("trial_sample_only", false)
     }
 
     fun setLegacyVideosMigrated(value: Boolean) =
         update { putBoolean("legacy_videos_migrated", value) }
+
+    /** Called only after the user has seen both the notes and the support page. */
+    fun markVersionSeen(versionCode: Int) =
+        update { putInt("last_seen_version_code", versionCode) }
+
+    /** Hides home-screen warnings for one hour without dismissing their underlying state. */
+    fun snoozeWarningsForOneHour(now: Long = System.currentTimeMillis()) =
+        update { putLong("warning_snoozed_until", now + 60L * 60L * 1000L) }
+
+    fun clearWarningSnooze() = update { putLong("warning_snoozed_until", 0L) }
+
+    fun setNetworkEnabled(value: Boolean) =
+        update { putBoolean("network_enabled", value) }
+
+    fun setHomeFolderOnly(value: Boolean) =
+        update { putBoolean("home_folder_only", value) }
+
+    fun setPhotosInList(value: Boolean) =
+        update { putBoolean("photos_in_list", value) }
+
+    fun setBlurPhotoPreviews(value: Boolean) =
+        update { putBoolean("blur_photo_previews", value) }
+
+    fun setOnboardingGuideSeen(value: Boolean) =
+        update { putBoolean("onboarding_guide_seen", value) }
 
     fun clearDuressCredentials() = update {
         remove("duress_salt")

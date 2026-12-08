@@ -134,7 +134,19 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" \
-            "Locker-${{ steps.package.outputs.version }}-release.apk" \
-            --title "Locker ${{ steps.package.outputs.version }}" \
-            --notes-file notes.md
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          ASSET="Locker-${{ steps.package.outputs.version }}-release.apk"
+          # Idempotent publish: a tag can be re-run after a manual release, and an
+          # existing signed asset must not be replaced by a different build.
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            if gh release view "$TAG" --json assets --jq '.assets[].name' | grep -qx "$ASSET"; then
+              echo "Release $TAG already contains $ASSET; keeping the existing signed artifact."
+            else
+              gh release upload "$TAG" "$ASSET"
+            fi
+          else
+            gh release create "$TAG" "$ASSET" \
+              --title "Locker ${{ steps.package.outputs.version }}" \
+              --notes-file notes.md
+          fi

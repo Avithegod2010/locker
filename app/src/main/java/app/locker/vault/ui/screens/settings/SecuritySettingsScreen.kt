@@ -17,6 +17,7 @@ import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Key
@@ -73,13 +74,19 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+enum class SecuritySection(val title: String) {
+    UNLOCK("Unlock & lock"),
+    PRIVACY("Privacy"),
+    DECOY("Disguise & decoy"),
+    RECOVERY("Recovery"),
+    ADVANCED("Advanced")
+}
+
 @Composable
 fun SecuritySettingsScreen(
     onBack: () -> Unit,
-    onOpenBackup: () -> Unit,
-    onOpenPasswordHealth: () -> Unit,
-    onOpenImport: () -> Unit,
-    onOpenRecoveryShares: () -> Unit
+    onOpenRecoveryShares: () -> Unit,
+    section: SecuritySection
 ) {
     val app = LocalAppContainer.current
     val context = LocalContext.current
@@ -179,99 +186,9 @@ fun SecuritySettingsScreen(
     )
     val wipeValues = listOf(0, 5, 10, 15)
 
-    SettingsScaffold(title = "Security", onBack = onBack) {
-        if (deviceRooted) {
-            InfoBanner(
-                icon = Icons.Rounded.Warning,
-                tint = BrandCoral,
-                title = "Device integrity warning",
-                text = "This phone looks rooted or is running a test build. On modified systems, screenshot blocking and Android Keystore protections are weaker than usual. Locker still encrypts everything, but the operating system itself may be able to inspect the unlocked app."
-            )
-            Spacer(Modifier.height(8.dp))
-        }
-        Spacer(Modifier.height(6.dp))
-        InfoBanner(
-            icon = Icons.Rounded.Shield,
-            tint = BrandMint,
-            title = "Your vault is protected",
-            text = "AES-256-GCM authenticates every record. Your password is stretched with Argon2id and the vault key only exists in memory while unlocked."
-        )
-
-        if (settings.recoveryUsed) {
-            Spacer(Modifier.height(10.dp))
-            Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = BrandAmber.copy(alpha = 0.12f),
-                border = androidx.compose.foundation.BorderStroke(1.dp, BrandAmber.copy(alpha = 0.3f)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(Modifier.padding(16.dp)) {
-                    Text(
-                        "Recovery access is active",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Spacer(Modifier.height(3.dp))
-                    Text(
-                        "Set a fresh password now. Your recovery key stays valid.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    Surface(
-                        onClick = { showChangePassword = true },
-                        shape = RoundedCornerShape(14.dp),
-                        color = BrandAmber.copy(alpha = 0.18f)
-                    ) {
-                        Text(
-                            "Set new password",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = BrandAmber,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)
-                        )
-                    }
-                }
-            }
-        }
-
-        if (settings.trialVault && !app.isDecoyActive && !app.isHiddenActive) {
-            Spacer(Modifier.height(10.dp))
-            Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = BrandAmber.copy(alpha = 0.12f),
-                border = androidx.compose.foundation.BorderStroke(1.dp, BrandAmber.copy(alpha = 0.3f)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(Modifier.padding(16.dp)) {
-                    Text(
-                        "Temporary vault",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Spacer(Modifier.height(3.dp))
-                    Text(
-                        "The password is still the public default Qwerty1234567. Set your own before storing real secrets. Your items stay the same.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    Surface(
-                        onClick = { showChangePassword = true },
-                        shape = RoundedCornerShape(14.dp),
-                        color = BrandAmber.copy(alpha = 0.18f)
-                    ) {
-                        Text(
-                            "Set a permanent password",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = BrandAmber,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)
-                        )
-                    }
-                }
-            }
-        }
-
-        SettingsSectionTitle("Access")
+    SettingsScaffold(title = section.title, onBack = onBack) {
+        if (section == SecuritySection.UNLOCK) {
+        SettingsSectionTitle("Password & unlock")
         SettingsGroup {
             SettingRow(
                 icon = Icons.Rounded.Key,
@@ -322,71 +239,89 @@ fun SecuritySettingsScreen(
             RowDivider()
             SettingRow(
                 icon = Icons.Rounded.Lock,
-                tint = BrandBlue,
-                title = "Autofill in other apps",
-                subtitle = "Let Locker fill saved logins while this vault is unlocked.",
-                onClick = {
-                    runCatching {
-                        context.startActivity(
-                            Intent(Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE)
-                                .setData(Uri.parse("package:${context.packageName}"))
-                        )
-                    }.onFailure {
-                        android.widget.Toast.makeText(
-                            context,
-                            "Open Settings → Autofill to choose Locker",
-                            android.widget.Toast.LENGTH_LONG
-                        ).show()
-                    }
-                }
-            )
-            RowDivider()
-            SettingRow(
-                icon = Icons.Rounded.Lock,
                 tint = BrandAmber,
                 title = "Lock vault now",
                 subtitle = "Clear the vault key from memory immediately.",
                 onClick = { app.lockNow() }
             )
-        }
-
-        SettingsSectionTitle("Data")
-        SettingsGroup {
-            if (!app.isDecoyActive) {
-                SettingRow(
-                    icon = Icons.Rounded.Archive,
-                    tint = BrandBlue,
-                    title = "Encrypted backup & restore",
-                    subtitle = "Create or restore a .locker archive. The app never uploads it.",
-                    onClick = onOpenBackup
-                )
-                RowDivider()
-            }
-            SettingRow(
-                icon = Icons.Rounded.Key,
-                tint = BrandCoral,
-                title = "Password health",
-                subtitle = "Find weak, reused, common, and year-old passwords.",
-                onClick = onOpenPasswordHealth
-            )
             RowDivider()
             SettingRow(
-                icon = Icons.Rounded.NoteAdd,
-                tint = BrandMint,
-                title = "Import passwords from CSV",
-                subtitle = "Bring logins over from Bitwarden, 1Password, LastPass, Chrome, and more. Parsed and encrypted fully offline.",
-                onClick = onOpenImport
+                icon = Icons.Rounded.Lock,
+                tint = BrandBlue,
+                title = "Auto-lock",
+                subtitle = "How long Locker may stay unlocked in the background.",
+                value = autoLockLabel(settings.autoLockSeconds),
+                onClick = { showAutoLock = true }
+            )
+        }
+        WhyNote(
+            "Biometric unlock uses a hardware-backed Keystore key that needs a fresh authentication. Auto-lock clears the vault key from memory when Locker leaves the foreground.",
+            modifier = Modifier.padding(top = 10.dp)
+        )
+        }
+
+        if (section == SecuritySection.PRIVACY) {
+            SettingsSectionTitle("Privacy")
+            SettingsGroup {
+                SettingRow(
+                    icon = Icons.Rounded.Lock,
+                    tint = BrandBlue,
+                    title = "Autofill in other apps",
+                    subtitle = "Let Locker fill saved logins while this vault is unlocked.",
+                    onClick = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE)
+                                    .setData(Uri.parse("package:${context.packageName}"))
+                            )
+                        }.onFailure {
+                            android.widget.Toast.makeText(
+                                context,
+                                "Open Settings → Autofill to choose Locker",
+                                android.widget.Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
+                )
+                RowDivider()
+                SettingSwitchRow(
+                    icon = Icons.Rounded.VisibilityOff,
+                    tint = BrandCoral,
+                    title = "Prevent screenshots",
+                    subtitle = "Hide vault contents from screenshots and the recent-apps preview.",
+                    checked = settings.blockScreenshots,
+                    onCheckedChange = { app.preferences.setBlockScreenshots(it) }
+                )
+                RowDivider()
+                SettingSwitchRow(
+                    icon = Icons.Rounded.ContentCopy,
+                    tint = BrandMint,
+                    title = "Clear clipboard",
+                    subtitle = "Remove copied passwords after a short delay.",
+                    checked = settings.clipboardClearSeconds > 0,
+                    onCheckedChange = { enabled ->
+                        app.preferences.setClipboardClearSeconds(if (enabled) 30 else 0)
+                    }
+                )
+                if (settings.clipboardClearSeconds > 0) {
+                    RowDivider()
+                    SettingRow(
+                        icon = Icons.Rounded.ContentCopy,
+                        tint = BrandMint,
+                        title = "Clipboard timeout",
+                        value = clipboardLabel(settings.clipboardClearSeconds),
+                        onClick = { showClipboard = true }
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            WhyNote(
+                "On some Samsung phones with One UI, apps that block screenshots can briefly fade the keyboard area to black while you type. This is a device quirk — nothing is broken and the physical screen shows your input normally. If it bothers you, turn off Prevent screenshots while editing."
             )
         }
 
+        if (section == SecuritySection.DECOY) {
         SettingsSectionTitle("Launcher disguise")
-        InfoBanner(
-            icon = Icons.Rounded.Shield,
-            tint = BrandViolet,
-            title = "Disguised on the home screen",
-            text = "A disguise swaps the icon and the app name everywhere on this phone. Only one icon is shown at a time — the Calculator, Calendar, and Notes entries replace Locker's own. If your launcher keeps the old icon, tap Refresh launcher icon below. Opening a disguise still shows Locker's lock screen — your data stays encrypted."
-        )
-        Spacer(Modifier.height(10.dp))
         SettingsGroup {
             SettingRow(
                 icon = Icons.Rounded.Shield,
@@ -428,16 +363,13 @@ fun SecuritySettingsScreen(
                 )
             }
         }
+        Spacer(Modifier.height(10.dp))
+        WhyNote(
+            "A disguise swaps the icon and name everywhere on this phone. Only one icon shows at a time, and opening a disguise still lands on Locker's lock screen — your data stays encrypted. Use Refresh launcher icon if the old icon lingers."
+        )
 
         SettingsSectionTitle("Duress")
         if (!app.isDecoyActive) {
-            InfoBanner(
-                icon = Icons.Rounded.Shield,
-                tint = BrandMint,
-                title = "A decoy vault, not a wipe",
-                text = "The duress password opens a separate, harmless vault with example entries. Your real vault stays encrypted and untouched, and your normal password still opens it. The decoy has its own independent keys, database, and files."
-            )
-            Spacer(Modifier.height(10.dp))
             SettingsGroup {
                 SettingRow(
                     icon = Icons.Rounded.Key,
@@ -471,6 +403,10 @@ fun SecuritySettingsScreen(
                     )
                 }
             }
+            Spacer(Modifier.height(10.dp))
+            WhyNote(
+                "The duress password opens a separate, harmless vault with example entries. Your real vault stays encrypted and untouched, and your normal password still opens it. The decoy has independent keys, database and files."
+            )
         } else {
             InfoBanner(
                 icon = Icons.Rounded.Shield,
@@ -482,13 +418,6 @@ fun SecuritySettingsScreen(
 
         if (!app.isDecoyActive && !app.isHiddenActive) {
             SettingsSectionTitle("Hidden vault")
-            InfoBanner(
-                icon = Icons.Rounded.Shield,
-                tint = BrandViolet,
-                title = "A separate encrypted space",
-                text = "Enter the hidden password on the lock screen to open an independent vault with its own keys, database, and files. The real vault stays locked and untouched. Add items while the hidden vault is open; nothing is shared between the two spaces."
-            )
-            Spacer(Modifier.height(10.dp))
             SettingsGroup {
                 SettingRow(
                     icon = Icons.Rounded.Key,
@@ -522,61 +451,17 @@ fun SecuritySettingsScreen(
                     )
                 }
             }
-        }
-
-        SettingsSectionTitle("Locking")
-        SettingsGroup {
-            SettingRow(
-                icon = Icons.Rounded.Lock,
-                tint = BrandBlue,
-                title = "Auto-lock",
-                subtitle = "How long Locker may stay unlocked in the background.",
-                value = autoLockLabel(settings.autoLockSeconds),
-                onClick = { showAutoLock = true }
-            )
-            RowDivider()
-            SettingSwitchRow(
-                icon = Icons.Rounded.VisibilityOff,
-                tint = BrandCoral,
-                title = "Prevent screenshots",
-                subtitle = "Hide vault contents from screenshots and the recent-apps preview.",
-                checked = settings.blockScreenshots,
-                onCheckedChange = { app.preferences.setBlockScreenshots(it) }
-            )
-            RowDivider()
-            SettingSwitchRow(
-                icon = Icons.Rounded.ContentCopy,
-                tint = BrandMint,
-                title = "Clear clipboard automatically",
-                subtitle = "Removes copied passwords after the selected delay.",
-                checked = settings.clipboardClearSeconds > 0,
-                onCheckedChange = { enabled ->
-                    app.preferences.setClipboardClearSeconds(if (enabled) 30 else 0)
-                }
-            )
-            RowDivider()
-            SettingRow(
-                icon = Icons.Rounded.ContentCopy,
-                tint = BrandMint,
-                title = "Clipboard timeout",
-                value = clipboardLabel(settings.clipboardClearSeconds),
-                onClick = { showClipboard = true }
+            Spacer(Modifier.height(10.dp))
+            WhyNote(
+                "The hidden password opens an independent vault with its own keys, database and files. The real vault stays locked and untouched, and nothing is shared between the two spaces."
             )
         }
+        }
 
-        InfoBanner(
-            icon = Icons.Rounded.VisibilityOff,
-            tint = BrandAmber,
-            title = "Screen turns black while typing?",
-            text = "On some Samsung phones with One UI, apps that block screenshots can briefly fade the keyboard area to black while you type. This is a device quirk — nothing is broken and the physical screen shows your input normally. If it bothers you, turn \"Prevent screenshots\" off temporarily while editing."
-        )
-
-        SettingsSectionTitle("Recovery")
-        InfoBanner(
-            icon = Icons.Rounded.Key,
-            tint = BrandAmber,
-            title = "Recovery key",
-            text = "A recovery key was generated when this vault was created. It can unlock the vault if you forget your password. Keep your written copy somewhere safe; you can also view it while the vault is unlocked."
+        if (section == SecuritySection.RECOVERY) {
+        SettingsSectionTitle("Recovery key")
+        WhyNote(
+            "A recovery key was generated when this vault was created. It can unlock the vault if you forget your password. Keep your written copy somewhere safe."
         )
         Spacer(Modifier.height(10.dp))
         SettingsGroup {
@@ -670,27 +555,43 @@ fun SecuritySettingsScreen(
                 onClick = onOpenRecoveryShares
             )
         }
-
-        SettingsSectionTitle("Intrusion protection")
-        SettingsGroup {
-            SettingRow(
-                icon = Icons.Rounded.Warning,
-                tint = BrandCoral,
-                title = "Erase vault after failed attempts",
-                subtitle = "Dangerous: this permanently wipes all data on this device.",
-                value = if (settings.wipeAfterAttempts == 0) "Off" else "${settings.wipeAfterAttempts} tries",
-                onClick = { showWipeAttempts = true }
-            )
         }
 
-        if (!app.isDecoyActive) {
-            SettingsSectionTitle("Danger zone")
-            DangerZoneCard(
-                title = "Erase this vault",
-                description = "Permanently delete every item, file, collection, and key from this device. There is no undo and no cloud copy.",
-                actionLabel = "Erase vault",
-                onClick = { showWipeVault = true }
+        if (section == SecuritySection.ADVANCED) {
+            if (deviceRooted) {
+                InfoBanner(
+                    icon = Icons.Rounded.Warning,
+                    tint = BrandCoral,
+                    title = "Modified system detected",
+                    text = "This phone looks rooted or is running a test build. Screenshot blocking and Keystore protections are weaker here, though vault encryption itself still applies."
+                )
+                Spacer(Modifier.height(12.dp))
+            }
+            SettingsSectionTitle("Intrusion protection")
+            SettingsGroup {
+                SettingRow(
+                    icon = Icons.Rounded.Warning,
+                    tint = BrandCoral,
+                    title = "Erase vault after failed attempts",
+                    subtitle = "Dangerous: this permanently wipes all data on this device.",
+                    value = if (settings.wipeAfterAttempts == 0) "Off" else "${settings.wipeAfterAttempts} tries",
+                    onClick = { showWipeAttempts = true }
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            WhyNote(
+                "Failed-attempt wiping is off by default. If enabled, Locker erases this vault after the chosen number of wrong passwords. There is no undo."
             )
+
+            if (!app.isDecoyActive) {
+                SettingsSectionTitle("Danger zone")
+                DangerZoneCard(
+                    title = "Erase this vault",
+                    description = "Permanently delete every item, file, collection, and key from this device. There is no undo and no cloud copy.",
+                    actionLabel = "Erase vault",
+                    onClick = { showWipeVault = true }
+                )
+            }
         }
 
         Spacer(Modifier.height(34.dp))

@@ -26,19 +26,27 @@ import app.locker.vault.ui.screens.editor.ImageEditorScreen
 import app.locker.vault.ui.screens.editor.RedactPhotoScreen
 import app.locker.vault.ui.screens.editor.TextEditorScreen
 import app.locker.vault.ui.screens.editor.TransferQrScreen
+import app.locker.vault.ui.screens.gallery.GalleryScreen
 import app.locker.vault.ui.screens.home.HomeScreen
 import app.locker.vault.ui.screens.legacy.LegacyScreen
 import app.locker.vault.ui.screens.settings.AboutScreen
 import app.locker.vault.ui.screens.settings.AccountScreen
 import app.locker.vault.ui.screens.settings.AppearanceSettingsScreen
 import app.locker.vault.ui.screens.settings.BackupScreen
+import app.locker.vault.ui.screens.settings.CommunitySupportScreen
 import app.locker.vault.ui.screens.settings.DiagnosticsScreen
 import app.locker.vault.ui.screens.settings.GeneralSettingsScreen
+import app.locker.vault.ui.screens.settings.ImportNotesScreen
 import app.locker.vault.ui.screens.settings.ImportPasswordsScreen
 import app.locker.vault.ui.screens.settings.PasswordHealthScreen
 import app.locker.vault.ui.screens.settings.RecoverySharesScreen
+import app.locker.vault.ui.screens.settings.SecurityHubScreen
+import app.locker.vault.ui.screens.settings.SecuritySection
 import app.locker.vault.ui.screens.settings.SecuritySettingsScreen
+import app.locker.vault.ui.screens.settings.SettingsHubScreen
 import app.locker.vault.ui.screens.settings.TagManagerScreen
+import app.locker.vault.ui.screens.settings.ThemeEditorScreen
+import app.locker.vault.ui.screens.settings.UpdaterScreen
 import app.locker.vault.ui.screens.trash.TrashScreen
 import app.locker.vault.ui.screens.viewer.PhotoViewerScreen
 import app.locker.vault.ui.screens.viewer.PdfViewerScreen
@@ -98,16 +106,76 @@ fun LockerNavHost() {
         composable(Routes.LEGACY) {
             LegacyScreen(onBack = { navController.popBackStack() })
         }
+        composable(Routes.LEGACY_NEW) {
+            LegacyScreen(
+                onBack = { navController.popBackStack() },
+                openAddInitially = true
+            )
+        }
         composable(Routes.ACCOUNT) {
-            AccountScreen(onBack = { navController.popBackStack() })
+            AccountScreen(
+                onBack = { navController.popBackStack() },
+                onOpenSecurity = { navController.navigate(Routes.SECURITY) { launchSingleTop = true } },
+                onOpenBackup = { navController.navigate(Routes.BACKUP) { launchSingleTop = true } }
+            )
+        }
+        composable(Routes.SETTINGS) {
+            SettingsHubScreen(
+                onBack = { navController.popBackStack() },
+                onOpenSecurity = { navController.navigate(Routes.SECURITY) { launchSingleTop = true } },
+                onOpenAppearance = { navController.navigate(Routes.APPEARANCE) { launchSingleTop = true } },
+                onOpenGeneral = { navController.navigate(Routes.GENERAL) { launchSingleTop = true } },
+                onOpenBackup = { navController.navigate(Routes.BACKUP) { launchSingleTop = true } },
+                onOpenAbout = { navController.navigate(Routes.ABOUT) { launchSingleTop = true } },
+                onOpenPasswordHealth = { navController.navigate(Routes.PASSWORD_HEALTH) },
+                onOpenImportPasswords = { navController.navigate(Routes.IMPORT_PASSWORDS) },
+                onOpenImportNotes = { navController.navigate(Routes.IMPORT_NOTES) },
+                onOpenRoute = { route -> navController.navigate(route) }
+            )
         }
         composable(Routes.SECURITY) {
+            SecurityHubScreen(
+                onBack = { navController.popBackStack() },
+                onOpenUnlock = { navController.navigate(Routes.SECURITY_UNLOCK) },
+                onOpenPrivacy = { navController.navigate(Routes.SECURITY_PRIVACY) },
+                onOpenDecoy = { navController.navigate(Routes.SECURITY_DECOY) },
+                onOpenRecovery = { navController.navigate(Routes.SECURITY_RECOVERY) },
+                onOpenAdvanced = { navController.navigate(Routes.SECURITY_ADVANCED) }
+            )
+        }
+        composable(Routes.SECURITY_UNLOCK) {
             SecuritySettingsScreen(
                 onBack = { navController.popBackStack() },
-                onOpenBackup = { navController.navigate(Routes.BACKUP) },
-                onOpenPasswordHealth = { navController.navigate(Routes.PASSWORD_HEALTH) },
-                onOpenImport = { navController.navigate(Routes.IMPORT_PASSWORDS) },
-                onOpenRecoveryShares = { navController.navigate(Routes.RECOVERY_SHARES) }
+                onOpenRecoveryShares = { navController.navigate(Routes.RECOVERY_SHARES) },
+                section = SecuritySection.UNLOCK
+            )
+        }
+        composable(Routes.SECURITY_PRIVACY) {
+            SecuritySettingsScreen(
+                onBack = { navController.popBackStack() },
+                onOpenRecoveryShares = { navController.navigate(Routes.RECOVERY_SHARES) },
+                section = SecuritySection.PRIVACY
+            )
+        }
+        composable(Routes.SECURITY_DECOY) {
+            SecuritySettingsScreen(
+                onBack = { navController.popBackStack() },
+                onOpenRecoveryShares = { navController.navigate(Routes.RECOVERY_SHARES) },
+                section = SecuritySection.DECOY
+            )
+        }
+        composable(Routes.SECURITY_RECOVERY) {
+            SecuritySettingsScreen(
+                onBack = { navController.popBackStack() },
+                onOpenRecoveryShares = { navController.navigate(Routes.RECOVERY_SHARES) },
+                section = SecuritySection.RECOVERY
+            )
+        }
+        composable(Routes.SECURITY_ADVANCED) {
+            SecuritySettingsScreen(
+                onBack = { navController.popBackStack() },
+                onOpenRecoveryShares = { navController.navigate(Routes.RECOVERY_SHARES) },
+                section = SecuritySection.ADVANCED
             )
         }
         composable(Routes.RECOVERY_SHARES) {
@@ -125,8 +193,23 @@ fun LockerNavHost() {
         composable(Routes.IMPORT_PASSWORDS) {
             ImportPasswordsScreen(onBack = { navController.popBackStack() })
         }
+        composable(Routes.IMPORT_NOTES) {
+            ImportNotesScreen(onBack = { navController.popBackStack() })
+        }
         composable(Routes.APPEARANCE) {
-            AppearanceSettingsScreen(onBack = { navController.popBackStack() })
+            AppearanceSettingsScreen(
+                onBack = { navController.popBackStack() },
+                onOpenThemeEditor = { id -> navController.navigate(Routes.themeEditor(id)) }
+            )
+        }
+        composable(
+            route = Routes.THEME_EDITOR,
+            arguments = listOf(navArgument("id") { type = NavType.StringType })
+        ) { entry ->
+            ThemeEditorScreen(
+                themeId = entry.arguments?.getString("id")?.takeIf { it != "new" },
+                onBack = { navController.popBackStack() }
+            )
         }
         composable(Routes.GENERAL) {
             GeneralSettingsScreen(onBack = { navController.popBackStack() })
@@ -134,7 +217,22 @@ fun LockerNavHost() {
         composable(Routes.ABOUT) {
             AboutScreen(
                 onBack = { navController.popBackStack() },
-                onDiagnostics = { navController.navigate(Routes.DIAGNOSTICS) }
+                onDiagnostics = { navController.navigate(Routes.DIAGNOSTICS) },
+                onCommunitySupport = { navController.navigate(Routes.COMMUNITY_SUPPORT) },
+                onUpdates = { navController.navigate(Routes.UPDATER) }
+            )
+        }
+        composable(Routes.COMMUNITY_SUPPORT) {
+            CommunitySupportScreen(onBack = { navController.popBackStack() })
+        }
+        composable(Routes.UPDATER) {
+            UpdaterScreen(
+                onBack = { navController.popBackStack() },
+                onOpenBackup = {
+                    navController.navigate(Routes.BACKUP) {
+                        launchSingleTop = true
+                    }
+                }
             )
         }
         composable(Routes.DIAGNOSTICS) {
@@ -160,6 +258,23 @@ fun LockerNavHost() {
         }
         composable(Routes.SCANNER) {
             DocumentScannerScreen(onBack = { navController.popBackStack() })
+        }
+        composable(Routes.GALLERY) {
+            GalleryScreen(
+                onBack = { navController.popBackStack() },
+                onImport = {
+                    navController.navigate(Routes.IMPORT_PHOTO) { launchSingleTop = true }
+                },
+                onCamera = {
+                    navController.navigate(Routes.CAMERA) { launchSingleTop = true }
+                },
+                onOpenVideo = { id ->
+                    navController.navigate(Routes.video(id)) { launchSingleTop = true }
+                },
+                onOpenSlideshow = {
+                    navController.navigate(Routes.SLIDESHOW) { launchSingleTop = true }
+                }
+            )
         }
         composable(Routes.SLIDESHOW) {
             SlideshowScreen(onBack = { navController.popBackStack() })

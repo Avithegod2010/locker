@@ -4,7 +4,7 @@
 
 <p><strong>Your offline Android vault for passwords, notes, documents and photos.</strong></p>
 
-<p><strong><a href="https://github.com/Avithegod2010/locker/releases/download/v1.11.0/Locker-1.11.0-release.apk">⬇️ Download APK v1.11.0</a></strong> · <a href="#quick-start">🚀 Quick start</a> · <a href="#backups-and-recovery">🗝️ Backups and recovery</a> · <a href="docs/verify-download.md">🔐 Verify your download</a> · <a href="SECURITY.md">🛡️ Security policy</a></p>
+<p><strong><a href="https://github.com/Avithegod2010/locker/releases/download/v1.11.0/Locker-1.11.0-release.apk">⬇️ Download APK v1.11.0</a></strong> · <a href="#quick-start">🚀 Quick start</a> · <a href="#whats-new-1-12-0">✨ What's new</a> · <a href="#backups-and-recovery">🗝️ Backups and recovery</a> · <a href="docs/verify-download.md">🔐 Verify your download</a> · <a href="SECURITY.md">🛡️ Security policy</a></p>
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="locker-hero.png" />
@@ -26,6 +26,102 @@
 
 > [!TIP]
 > Open the trial vault to explore sample entries. Set your own password before adding personal data.
+
+<a name="whats-new-1-15-0"></a>
+
+## ✨ What's new in 1.15.0
+
+> [!NOTE]
+> 1.15.0 (versionCode 18) is the current build on this branch.
+
+- **Welcome guide** — after onboarding, a short four-step tour: what Locker can do, a live theme
+  picker, how security and privacy work, then this release and a **Community & support** button.
+  Skip it any time, or replay it from **General → Show welcome guide**.
+- **Blue app icon** — a filled blue icon with the white Locker shield, sized to stay inside the
+  adaptive-icon safe zone so launchers no longer clip it.
+- **Full upgrade notes** — after an update, every release you skipped is shown before the support
+  page, including the 1.14.0 gallery notes for anyone who came through the earlier build.
+
+<a name="whats-new-1-14-0"></a>
+
+## ✨ Earlier: 1.14.0
+
+> [!NOTE]
+> 1.14.0 (versionCode 17) is the current build on this branch. The downloadable APK linked above
+> may still be 1.13.1 until the release is tagged.
+
+- **Private gallery** — **Photos** in the drawer opens a Google-Photos-style grid of encrypted
+  photos and videos, grouped by the month they were taken. Videos carry a duration badge.
+- **Timeline rail** — drag the slim bar on the right edge to scrub through months; a small bubble
+  shows the month you land on.
+- **Albums** — simpler cards now: a single cover with the name and count underneath, plus a
+  Favourites album. Long-press in the grid to select several items and add them to an album or move
+  them to trash.
+- **Richer details** — swipe up in the viewer for date, dimensions, size, duration, file name,
+  albums, camera and lens, aperture, shutter, ISO, focal length, flash, GPS coordinates with
+  altitude, and video codec, bitrate, frame rate and audio. GPS stays encrypted inside the item and
+  is removed from shared or exported copies.
+- **Full-screen viewer** — swipe between items, pinch or double-tap to zoom, pan while zoomed, and
+  swipe up for details. From there you can favourite, share, export a decrypted copy, file it into
+  an album, or move it to trash. Videos play in the encrypted player.
+- **Correct timeline** — imports read the real capture date from EXIF and video metadata before the
+  EXIF block is stripped, and camera orientation is applied when decoding, so photos open the
+  right way up and old photos land in the right month.
+- **Synced list, by choice** — photos and videos live in **Photos** by default. **General →
+  Gallery → Show photos in the item list** lists them on Home and in search too. A second switch
+  blurs gallery previews until they are opened or revealed.
+- **Better import** — up to 50 items per pick, per-item encryption progress, and duplicate files
+  are skipped by content hash instead of being stored twice.
+- **Slideshow** — open it from the gallery, then pause, change the interval or shuffle; the screen
+  stays awake.
+- **Voice memo fix** — pausing now freezes the waveform instead of scrolling it, and the top-bar
+  shield is a solid icon without the heart.
+
+<a name="whats-new-1-12-0"></a>
+
+## ✨ Earlier: 1.12.0
+
+> [!NOTE]
+> 1.12.0 is the in-progress release candidate on this branch (versionCode 14).
+> The downloadable APK linked above is still v1.11.0; no 1.12.0 release has been
+> published. Automated results are recorded in [docs/TESTING.md](docs/TESTING.md),
+> and the new flows have **not yet been verified on a device**.
+
+- **Restore on a fresh install** — from the welcome screen, choose **Restore a
+  vault**, verify a `.locker` archive with its backup password, then set a new
+  vault password. The archive's original master key is adopted unchanged, so
+  items and files stay readable without the original device, Keystore or
+  biometrics. The restored vault gets a **new recovery code** that you must save
+  and confirm; the original code and paper shares are not in the backup.
+- **Full backup verification** — **Verify backup**, **Verify any .locker
+  backup** and **Verify latest snapshot** now authenticate every record, check
+  counts, references and file sizes, and validate the end checksum before an
+  archive is trusted. A header-only preview is **not** verification.
+- **Backup & recovery status** — the Backup & restore screen shows the last
+  successful backup, last full verification, size and any generic error, plus a
+  clear warning while a sample-only vault still uses the public demo password.
+- **Sample-only safety** — a trial vault holding only sample data is marked
+  **DEMO MODE · sample data only** and cannot store private items, import, share
+  or use autofill until you set your own password. Nothing is auto-deleted, and
+  backups made with the public password are flagged as unprotected.
+- **Stricter autofill matching** — a saved website is only offered to an app on
+  an exact host or exact reverse-DNS package match. Package-tail, parent-domain
+  and subdomain shortcuts are gone, and no dataset is offered for an unverified
+  association.
+- **What's new after an update** — after each upgrade, Locker shows a short,
+  readable summary of new features, improvements, fixes and security changes.
+- **Community & Support** — a dedicated page with the
+  [Telegram community](https://t.me/avithegod_github), bug reports, feature
+  suggestions, the source code and ways to support the project.
+- **Update centre** — **About → Check for updates** reads the latest public
+  GitHub release and downloads the signed APK in-app when the drawer's Internet
+  switch is on. Downloads are offered only for strictly newer versions, and the
+  APK's SHA-256 is checked before the installer opens. Network access is off by
+  default.
+
+Details: [recovery](docs/RECOVERY.md) · [backup format](docs/BACKUP-FORMAT.md) ·
+[crypto](docs/CRYPTO-SPEC.md) · [threat model](docs/THREAT-MODEL.md) ·
+[known limitations](docs/KNOWN-LIMITATIONS.md) · [privacy](PRIVACY.md)
 
 <a name="verify-download"></a>
 
@@ -59,12 +155,13 @@ vault.
 
 | 🔑 Passwords | 📁 Files and notes | 🗝️ Backup and restore |
 | --- | --- | --- |
-| Generate passwords, fill saved logins, keep one-time codes and import entries from other password managers. | Scan documents to PDF, capture photos and voice memos, and find items with tags and search. | Export an encrypted backup, preview the restore, then merge or replace items. |
+| Generate passwords, fill saved logins, keep one-time codes and import entries from other password managers. | Scan documents to PDF, capture photos and voice memos, and find items with tags and search. | Export an encrypted backup, fully verify it, then merge, replace, or restore on a fresh install. |
 
 <details>
 <summary>See all features</summary>
 
 - **Five vault types** — Secret (passwords), Note, Thing (real-world item), File, and Photo.
+- **Welcome guide** — a first-run tour of features, a live theme picker, privacy design and the current release, with a support page. Skippable and replayable from **General**.
 - **Temporary trial vault** — try Locker with sample items before setting up your own vault. Set a private password before adding personal data.
 - **Generated vault password** — during normal onboarding, generate a strong password, reveal it, and copy it before creating the vault.
 - **Strong encryption at rest** — every payload and file is authenticated and encrypted. Plaintext is never written to the vault database or vault file directory.
@@ -72,7 +169,7 @@ vault.
 - **Hidden vault (travel mode)** — set a separate hidden password and enter it at the lock screen to open an independent encrypted vault with its own keys, database, files, recovery key, and items. The real vault stays locked and untouched.
 - **Tamper detection** — the encrypted database's fingerprint is recorded on a clean lock and checked on the next unlock; a replaced or rolled-back `vault.db` raises a warning (best-effort, not cryptographic prevention).
 - **Encrypted QR transfer** — export a text item as a passphrase-protected QR image and import it on another device, with no network involved. Large files use the encrypted `.locker` backup instead.
-- **Backup and restore** — create one encrypted `.locker` archive, preview it, review the items that will be added, replaced, or removed, then merge or replace. Whole-archive integrity is verified before anything is changed.
+- **Backup and restore** — create one encrypted `.locker` archive, preview it, review the items that will be added, replaced, or removed, then merge or replace. Whole-archive integrity is verified before anything is changed. On a fresh install, **Restore a vault** from the welcome screen adopts the archive's original key so items and files remain readable, and issues a new recovery code.
 - **Biometric unlock** — hardware-backed Android Keystore key that requires a fresh authentication, running in a dedicated secure activity.
 - **Vault password changes** — re-wraps the vault key without touching any items; Argon2id parameters auto-upgrade on unlock.
 - **Passwords** — TOTP codes, custom fields, password health, offline audit, a configurable generator (length, digits, symbols, look-alike filter), tags, and website fields.
@@ -90,7 +187,11 @@ vault.
 - **Document scanner** — capture several pages, straighten the detected page without manual corner dragging, optionally auto-capture once the page is steady, reorder pages, and save one encrypted PDF straight into the vault.
 - **PDF tools** — extract a page range, merge two vault PDFs, compress, or redact a page. Redaction rebuilds the page with the covered text burned out, and every result is a new encrypted item while the original stays untouched. Output pages are raster images, so PDF tools trade selectable text for guaranteed removal.
 - **PDF text search** — documents are indexed on-device at import, and the viewer can index an older or image-only PDF on demand. The recognised text is stored encrypted, so search finds documents by their contents.
-- **Media** — multi-select photo/video import, encrypted video playback, secure in-app camera, PDF viewer, OCR search, rotation, draw-and-save photo redaction, and a slideshow. Image imports strip GPS coordinates and camera/device EXIF tags before anything is encrypted.
+- **Media** — a private gallery of encrypted photos and videos with month grouping, albums from
+  collections, a pager viewer with pinch zoom and a swipe-up details sheet, plus multi-select photo
+  and video import, encrypted video playback, a secure in-app camera, PDF viewer, OCR search,
+  rotation, draw-and-save photo redaction, and a slideshow. Image imports strip GPS coordinates
+  and camera/device EXIF tags before anything is encrypted.
 - **Local diagnostics** — an app-private crash log with build details, visible under **About → Diagnostics** and exportable as a plain text file through the system picker. No network path exists.
 - **Nested collections and smart folders** — collections can contain subcollections; any search (`type:secret tag:bank`) can be saved as a smart folder, renamed, given an icon, and pinned to Home.
 - **Daily automatic backups** — optional encrypted `.locker` snapshots into a folder you choose, at most once a day after a password unlock, rotating the last N archives. Every automatic snapshot is read back and verified before it replaces the previous one, and **Verify latest snapshot** runs a restore drill without touching the vault. Fully offline.
@@ -99,7 +200,7 @@ vault.
 - **Per-collection locks** — mark a collection as *Require unlock*. Its items are withheld from home, search, smart folders, autofill, archive, trash, password health, the tag manager, and the widget until you confirm with biometrics or your vault password. Unlocking lasts only for the current session, is cleared on lock, and can be undone with the lock button inside the collection. Child collections inherit the lock.
 - **Search and filters** — search across titles, usernames, notes, locations, filenames, OCR text, tags, custom fields, types, and collections; supports `type:`, `tag:`, `before:`, and `after:`.
 - **Share target and open-with** — send files, photos, videos, PDFs, or text to Locker from any app, or open supported files directly.
-- **Autofill** — fill saved logins in other apps while the vault is unlocked. Matching understands full URLs, subdomains, app packages, and common field hints; saving an autofilled password updates the matching login instead of creating a duplicate.
+- **Autofill** — fill saved logins in other apps while the vault is unlocked. Website-to-app matching requires an exact host or exact reverse-DNS package match (no subdomain or package-tail shortcuts) and offers no dataset for an unverified association; saving an autofilled password updates the matching login instead of creating a duplicate.
 - **Quick Settings tile, shortcuts, and a home-screen widget** — lock instantly, jump to a new note or secret, or open/lock from the launcher.
 - **Haptics** — subtle tactile feedback on cards, chips, and primary actions, with a toggle in Appearance.
 - **Files** — import any document, open it after decryption, share a temporary decrypted copy (with warning), or export it through the system file picker.
@@ -118,14 +219,15 @@ vault.
 | If you want to… | Use |
 | --- | --- |
 | Recover access to this vault after forgetting the password | The saved **recovery code** |
-| Move your vault to another device | An encrypted **.locker backup** and its password |
-| Check an automatic backup | **Verify latest snapshot** to run a restore check without modifying the vault |
+| Move your vault to another device or reinstall | **Restore a vault** from the welcome screen with an encrypted **.locker backup** and its password; then save the new recovery code |
+| Merge or replace in a vault that already exists | **Settings → Backup & restore**, after a full verification |
+| Check an automatic backup | **Verify latest snapshot** — a full read-only check that does not modify the vault |
 
 <a name="security-design"></a>
 
 ## 🛡️ Security design
 
-Locker encrypts vault items and files on-device and has no internet permission. See the [security policy](SECURITY.md).
+Locker encrypts vault items and files on-device. Network access is **off by default**; when you enable it, it is used only for update checks/downloads and for cloud backup through the system folder picker. Vault contents and credentials are never uploaded. See the [security policy](SECURITY.md) and [privacy policy](PRIVACY.md).
 
 > [!IMPORTANT]
 > Save your recovery code outside the vault. If you lose both your password and your recovery code, you lose access to the vault.
@@ -289,6 +391,11 @@ app/src/main/java/app/locker/vault/
 
 ### Verified on device
 
+> [!NOTE]
+> The entries below describe earlier releases. The 1.12.0 restore, verification,
+> sample-only and autofill changes have **not** yet been verified on a device.
+> Check [docs/TESTING.md](docs/TESTING.md) for the current status.
+
 The signed release build (version 1.6.0; R8 disabled because the build host hit native memory limits under concurrent builds) was installed with `adb install -r` on an Android 17 Samsung phone (SM-S942B) and exercised end-to-end with a temporary vault:
 
 - fresh install → create vault → numeric recovery key shown in five 5-digit groups → Group 2 and Group 4 verified → onboarding completed; data survived a `-r` reinstall
@@ -341,7 +448,11 @@ Version 1.3.x had previously been exercised on the same device for the calculato
 
 ### Known limitations / next steps
 
+A consolidated list, including the 1.12.0 additions, is in
+[docs/KNOWN-LIMITATIONS.md](docs/KNOWN-LIMITATIONS.md).
+
 - Intentionally **local-only**; there is no cloud sync, account, or cross-device sharing.
+- A fresh-install restore cannot recover the original recovery code; the restored vault gets a new one that must be confirmed. Header-only backup inspection is not full verification.
 - No scheduled reminders and no Wear OS companion yet.
 - Collections support nesting, saved searches, icons, Home pins, and per-collection locks; smart rules beyond saved queries are not implemented. A locked collection is withheld from lists and search until unlocked for the session, and child collections inherit the lock.
 - Passkeys, animated or whole-vault QR transfer, manual CSV column remapping, 1Password JSON, live-camera QR scanning, and tablet two-pane layouts are not implemented yet. QR transfer is a static image and limited to text items; TOTP QR import reads an image through the system picker.
@@ -365,6 +476,6 @@ Plus Jakarta Sans is bundled under the SIL Open Font License. The license text i
 
 ## Project links
 
-[Changelog](CHANGELOG.md) · [Security policy](SECURITY.md) · [MIT license](LICENSE)
+[Changelog](CHANGELOG.md) · [Security policy](SECURITY.md) · [Privacy](PRIVACY.md) · [Recovery](docs/RECOVERY.md) · [Testing](docs/TESTING.md) · [MIT license](LICENSE)
 
 Built with Kotlin, Jetpack Compose and Material You. Inspired by [Ente Locker](https://ente.com/locker/).

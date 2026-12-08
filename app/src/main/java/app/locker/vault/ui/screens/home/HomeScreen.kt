@@ -1,10 +1,6 @@
 package app.locker.vault.ui.screens.home
 
-import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -33,7 +29,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -46,7 +41,9 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Inbox
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lock
@@ -98,21 +95,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import app.locker.vault.core.CollectionLocks
-import app.locker.vault.core.Formatting
 import app.locker.vault.core.SharedContent
 import app.locker.vault.core.SortMode
+import app.locker.vault.core.TrialSafety
 import app.locker.vault.core.TrialWindow
 import app.locker.vault.data.VaultCollection
 import app.locker.vault.data.VaultItem
@@ -140,7 +135,6 @@ import app.locker.vault.ui.theme.BrandMint
 import app.locker.vault.ui.theme.BrandViolet
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -158,6 +152,15 @@ fun HomeScreen(navController: NavController) {
         SavedSearches.parse(settings.savedSearchesJson)
     }
     val homeSearches = savedSearches.filter { it.pinned }
+    var warningClock by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(settings.warningSnoozedUntil) {
+        val remaining = settings.warningSnoozedUntil - System.currentTimeMillis()
+        if (remaining > 0) {
+            kotlinx.coroutines.delay(remaining)
+            warningClock = System.currentTimeMillis()
+        }
+    }
+    val warningsSnoozed = settings.warningSnoozedUntil > warningClock
     val scope = rememberCoroutineScope()
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val snackbarHostState = remember { SnackbarHostState() }
@@ -170,8 +173,6 @@ fun HomeScreen(navController: NavController) {
     var saveSearchName by remember { mutableStateOf("") }
     var pickerFor by remember { mutableStateOf<VaultItem?>(null) }
     var importing by remember { mutableStateOf(false) }
-    var pendingCameraFile by remember { mutableStateOf<File?>(null) }
-    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
     var selectionMode by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var bulkCollectionOpen by remember { mutableStateOf(false) }
@@ -204,55 +205,6 @@ fun HomeScreen(navController: NavController) {
         closeDrawer()
         if (route != Routes.HOME) {
             navController.navigate(route) { launchSingleTop = true }
-        }
-    }
-
-    val cameraLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.TakePicture()
-    ) { success ->
-        app.session.endExternalActivity()
-        val file = pendingCameraFile
-        val uri = pendingCameraUri
-        pendingCameraFile = null
-        pendingCameraUri = null
-        if (success && file != null && uri != null) {
-            importing = true
-            scope.launch {
-                val result = app.repository.importFile(
-                    uri = uri,
-                    type = VaultType.PHOTO,
-                    title = Formatting.photoTitle(),
-                    collectionIds = emptyList()
-                )
-                file.delete()
-                importing = false
-                snackbarHostState.showSnackbar(
-                    result.fold(
-                        onSuccess = { "Photo encrypted and saved" },
-                        onFailure = { "Could not save photo" }
-                    )
-                )
-            }
-        } else {
-            file?.delete()
-        }
-    }
-
-    fun launchCamera() {
-        app.session.beginExternalActivity()
-        runCatching {
-            val file = app.fileStore.createCameraTempFile()
-            val uri = FileProvider.getUriForFile(
-                context,
-                "${context.packageName}.files",
-                file
-            )
-            pendingCameraFile = file
-            pendingCameraUri = uri
-            cameraLauncher.launch(uri)
-        }.onFailure {
-            app.session.endExternalActivity()
-            scope.launch { snackbarHostState.showSnackbar("Camera is unavailable") }
         }
     }
 
@@ -299,10 +251,13 @@ fun HomeScreen(navController: NavController) {
                 DrawerContent(
                     profileName = state.profile.name,
                     profileEmail = state.profile.email,
+                    avatarBase64 = state.profile.avatarBase64,
                     itemCount = state.activeCount,
                     totalBytes = state.totalBytes,
                     trialVault = settings.trialVault && !app.isDecoyActive && !app.isHiddenActive,
+                    networkEnabled = settings.networkEnabled,
                     onClose = { closeDrawer() },
+                    onToggleNetwork = { app.preferences.setNetworkEnabled(it) },
                     onSearch = {
                         scope.launch {
                             drawerState.close()
@@ -334,46 +289,46 @@ fun HomeScreen(navController: NavController) {
                 )
             },
             floatingActionButton = {
-                Box(modifier = Modifier.navigationBarsPadding()) {
-                    Column(
-                        horizontalAlignment = Alignment.End,
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                        modifier = Modifier.padding(end = 18.dp, bottom = 10.dp)
+                Row(
+                    modifier = Modifier
+                        .navigationBarsPadding()
+                        .padding(end = 18.dp, bottom = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        onClick = { navController.navigate(Routes.CAMERA) { launchSingleTop = true } },
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.3.dp,
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                        ),
+                        modifier = Modifier.size(60.dp)
                     ) {
-                        Surface(
-                            onClick = { navController.navigate(Routes.CAMERA) { launchSingleTop = true } },
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            border = androidx.compose.foundation.BorderStroke(
-                                1.3.dp,
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
-                            ),
-                            modifier = Modifier.size(58.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    Icons.Rounded.PhotoCamera,
-                                    contentDescription = "Take a private photo",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(25.dp)
-                                )
-                            }
-                        }
-                        FloatingActionButton(
-                            onClick = { showAddSheet = true },
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
-                            shape = CircleShape,
-                            modifier = Modifier
-                                .size(66.dp)
-                                .shadow(14.dp, CircleShape)
-                        ) {
+                        Box(contentAlignment = Alignment.Center) {
                             Icon(
-                                Icons.Rounded.Add,
-                                contentDescription = "Add to Locker",
-                                modifier = Modifier.size(31.dp)
+                                Icons.Rounded.PhotoCamera,
+                                contentDescription = "Take a private photo",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(26.dp)
                             )
                         }
+                    }
+                    FloatingActionButton(
+                        onClick = { showAddSheet = true },
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .size(60.dp)
+                            .shadow(12.dp, CircleShape)
+                    ) {
+                        Icon(
+                            Icons.Rounded.Add,
+                            contentDescription = "Add to Locker",
+                            modifier = Modifier.size(28.dp)
+                        )
                     }
                 }
             }
@@ -400,7 +355,16 @@ fun HomeScreen(navController: NavController) {
                         )
                     }
 
-                    if (settings.trialVault && !app.isDecoyActive && !app.isHiddenActive) {
+                    if (!warningsSnoozed && app.isSampleOnly && !app.isDecoyActive && !app.isHiddenActive) {
+                        SampleOnlyBanner(
+                            warning = TrialSafety.publicPasswordBackupWarning(true),
+                            guidance = TrialSafety.migrationPrompt(true),
+                            onSetPassword = { navController.navigate(Routes.SECURITY_UNLOCK) },
+                            onSnooze = { app.preferences.snoozeWarningsForOneHour() }
+                        )
+                    }
+
+                    if (!warningsSnoozed && settings.trialVault && !app.isDecoyActive && !app.isHiddenActive) {
                         val trialNow = remember { System.currentTimeMillis() }
                         TrialVaultBanner(
                             label = TrialWindow.label(settings.trialStartedAt, now = trialNow),
@@ -408,8 +372,9 @@ fun HomeScreen(navController: NavController) {
                                 settings.trialStartedAt,
                                 now = trialNow
                             ),
-                            onSetPassword = { navController.navigate(Routes.SECURITY) },
-                            onDelete = { trialDeleteOpen = true }
+                            onSetPassword = { navController.navigate(Routes.SECURITY_UNLOCK) },
+                            onDelete = { trialDeleteOpen = true },
+                            onSnooze = { app.preferences.snoozeWarningsForOneHour() }
                         )
                         if (trialDeleteOpen) {
                             DeleteTrialVaultDialog(onDismiss = { trialDeleteOpen = false })
@@ -531,7 +496,7 @@ fun HomeScreen(navController: NavController) {
                     ) {
                         RecoveryBanner(
                             onOpenSecurity = {
-                                navController.navigate(Routes.SECURITY) { launchSingleTop = true }
+                                navController.navigate(Routes.SECURITY_UNLOCK) { launchSingleTop = true }
                             },
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
                         )
@@ -562,6 +527,12 @@ fun HomeScreen(navController: NavController) {
                                 } else {
                                     toggleSelection(item)
                                 }
+                            },
+                            folderOnly = settings.homeFolderOnly,
+                            onOpenCollection = { id -> navController.navigate("collection/$id") },
+                            onOpenUnfiled = { viewModel.selectUncategorized() },
+                            onOpenGallery = {
+                                navController.navigate(Routes.GALLERY) { launchSingleTop = true }
                             }
                         )
                     }
@@ -650,13 +621,25 @@ fun HomeScreen(navController: NavController) {
             onDismiss = { showAddSheet = false },
             onSelect = { kind ->
                 when (kind) {
-                    AddKind.PHOTO -> navController.navigate(Routes.IMPORT_PHOTO)
-                    AddKind.FILE -> navController.navigate(Routes.IMPORT_FILE)
+                    AddKind.PHOTO, AddKind.FILE -> {
+                        if (app.isSampleOnly) {
+                            android.widget.Toast.makeText(
+                                context,
+                                "Set a personal password before importing private files",
+                                android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                        } else {
+                            navController.navigate(
+                                if (kind == AddKind.PHOTO) Routes.IMPORT_PHOTO else Routes.IMPORT_FILE
+                            )
+                        }
+                    }
                     AddKind.NOTE -> navController.navigate(Routes.new(VaultType.NOTE))
                     AddKind.THING -> navController.navigate(Routes.new(VaultType.THING))
                     AddKind.SECRET -> navController.navigate(Routes.new(VaultType.SECRET))
                     AddKind.VOICE -> navController.navigate(Routes.RECORDER)
                     AddKind.SCAN -> navController.navigate(Routes.SCANNER)
+                    AddKind.CONTACT -> navController.navigate(Routes.LEGACY_NEW)
                 }
             }
         )
@@ -669,7 +652,11 @@ fun HomeScreen(navController: NavController) {
             onType = viewModel::setType,
             onSort = viewModel::setSortMode,
             onTag = viewModel::setTag,
-            onReset = viewModel::clearFilters
+            onReset = viewModel::clearFilters,
+            onOpenGallery = {
+                showFilterSheet = false
+                navController.navigate(Routes.GALLERY) { launchSingleTop = true }
+            }
         )
     }
 
@@ -739,7 +726,10 @@ fun HomeScreen(navController: NavController) {
         )
     }
 
-    pendingShare?.let { content ->
+    if (app.isSampleOnly && pendingShare != null) {
+        LaunchedEffect(Unit) { app.pendingShare.value = null }
+    }
+    pendingShare?.takeIf { !app.isSampleOnly }?.let { content ->
         ShareInboxDialog(
             content = content,
             onDismiss = { app.pendingShare.value = null },
@@ -895,6 +885,96 @@ private fun SelectionBar(
     }
 }
 
+/**
+ * Folder-first home: one row per collection plus an Unfiled row. Search and filters still
+ * switch back to the normal item list, and no item is moved or hidden by this view.
+ */
+@Composable
+private fun FolderOnlyList(
+    collections: List<VaultCollection>,
+    items: List<VaultItem>,
+    onOpenCollection: (String) -> Unit,
+    onOpenUnfiled: () -> Unit
+) {
+    val unfiled = items.count { it.collectionIds.isEmpty() }
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .navigationBarsPadding(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 120.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp)
+    ) {
+        item(key = "folder:unfiled") {
+            FolderRow(
+                name = "Unfiled",
+                count = unfiled,
+                icon = Icons.Rounded.Inbox,
+                locked = false,
+                onClick = onOpenUnfiled
+            )
+        }
+        items(collections, key = { "folder:${it.id}" }) { collection ->
+            val count = items.count { collection.id in it.collectionIds }
+            FolderRow(
+                name = collection.name,
+                count = count,
+                icon = Icons.Rounded.Folder,
+                locked = collection.requireLock,
+                onClick = { onOpenCollection(collection.id) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun FolderRow(
+    name: String,
+    count: Int,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    locked: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 15.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                if (locked) Icons.Rounded.Lock else icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(22.dp)
+            )
+            Spacer(Modifier.width(13.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    name,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                )
+                Text(
+                    "$count item${if (count == 1) "" else "s"}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Icon(
+                Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
+
 @Composable
 private fun VaultList(
     state: VaultUiState,
@@ -906,7 +986,11 @@ private fun VaultList(
     selectionMode: Boolean,
     selectedIds: Set<String>,
     onToggleSelect: (VaultItem) -> Unit,
-    onLongPress: (VaultItem) -> Unit
+    onLongPress: (VaultItem) -> Unit,
+    folderOnly: Boolean = false,
+    onOpenCollection: (String) -> Unit = {},
+    onOpenUnfiled: () -> Unit = {},
+    onOpenGallery: () -> Unit = {}
 ) {
     if (state.items.isEmpty()) {
         Column(
@@ -929,6 +1013,15 @@ private fun VaultList(
                 TextButton(onClick = onClearFilters) {
                     Text("Clear filters", color = MaterialTheme.colorScheme.primary)
                 }
+            } else if (state.activeCount > 0) {
+                EmptyState(
+                    icon = Icons.Rounded.Image,
+                    title = "Photos live in Photos",
+                    subtitle = "Your photos and videos are in the gallery, encrypted like everything else."
+                )
+                TextButton(onClick = onOpenGallery) {
+                    Text("Open Photos", color = MaterialTheme.colorScheme.primary)
+                }
             } else {
                 EmptyState(
                     icon = Icons.Rounded.Lock,
@@ -940,11 +1033,21 @@ private fun VaultList(
         return
     }
 
+    if (folderOnly && !state.hasActiveFilter && state.filter.query.isBlank()) {
+        FolderOnlyList(
+            collections = state.collections,
+            items = state.items,
+            onOpenCollection = onOpenCollection,
+            onOpenUnfiled = onOpenUnfiled
+        )
+        return
+    }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .navigationBarsPadding(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 166.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 120.dp),
         verticalArrangement = Arrangement.spacedBy(9.dp)
     ) {
         if (state.hasActiveFilter) {
@@ -974,51 +1077,21 @@ private fun VaultList(
                 }
             }
         }
-        itemsIndexed(state.items, key = { _, item -> item.id }) { index, item ->
-            RevealItem(index = index) {
-                VaultItemRow(
-                    item = item,
-                    onOpen = {
-                        if (selectionMode) onToggleSelect(item) else onOpen(item)
-                    },
-                    onFavorite = { onFavorite(item) },
-                    onDelete = { onDelete(item) },
-                    onPickCollections = { onPickCollections(item) },
-                    selectionMode = selectionMode,
-                    selected = item.id in selectedIds,
-                    onToggleSelect = { onToggleSelect(item) },
-                    onLongPress = { onLongPress(item) }
-                )
-            }
+        items(state.items, key = { item -> item.id }) { item ->
+            VaultItemRow(
+                item = item,
+                onOpen = {
+                    if (selectionMode) onToggleSelect(item) else onOpen(item)
+                },
+                onFavorite = { onFavorite(item) },
+                onDelete = { onDelete(item) },
+                onPickCollections = { onPickCollections(item) },
+                selectionMode = selectionMode,
+                selected = item.id in selectedIds,
+                onToggleSelect = { onToggleSelect(item) },
+                onLongPress = { onLongPress(item) }
+            )
         }
-    }
-}
-
-@Composable
-private fun RevealItem(index: Int, content: @Composable () -> Unit) {
-    var visible by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        if (index < 14) delay(index * 26L)
-        visible = true
-    }
-    val alpha by animateFloatAsState(
-        targetValue = if (visible) 1f else 0f,
-        animationSpec = tween(300),
-        label = "revealAlpha"
-    )
-    val offset by animateFloatAsState(
-        targetValue = if (visible) 0f else 18f,
-        animationSpec = tween(340),
-        label = "revealOffset"
-    )
-    Box(
-        Modifier
-            .graphicsLayer {
-                this.alpha = alpha
-                translationY = offset.dp.toPx()
-            }
-    ) {
-        content()
     }
 }
 
@@ -1153,7 +1226,8 @@ private fun FilterSheet(
     onType: (VaultType?) -> Unit,
     onSort: (SortMode) -> Unit,
     onTag: (String?) -> Unit,
-    onReset: () -> Unit
+    onReset: () -> Unit,
+    onOpenGallery: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
@@ -1189,12 +1263,25 @@ private fun FilterSheet(
                     selected = state.filter.type == null,
                     onClick = { onType(null) }
                 )
-                VaultType.entries.forEach { type ->
+                VaultType.entries
+                    .filter {
+                        state.mediaInList ||
+                            (it != VaultType.PHOTO && it != VaultType.VIDEO)
+                    }
+                    .forEach { type ->
+                        FilterPill(
+                            label = type.label,
+                            selected = state.filter.type == type,
+                            onClick = { onType(if (state.filter.type == type) null else type) },
+                            leadingIcon = type.icon()
+                        )
+                    }
+                if (!state.mediaInList) {
                     FilterPill(
-                        label = type.label,
-                        selected = state.filter.type == type,
-                        onClick = { onType(if (state.filter.type == type) null else type) },
-                        leadingIcon = type.icon()
+                        label = "Photos & videos",
+                        selected = false,
+                        onClick = { onType(null); onOpenGallery() },
+                        leadingIcon = Icons.Rounded.Image
                     )
                 }
             }
@@ -1629,11 +1716,44 @@ private fun BulkTagDialog(
 }
 
 @Composable
+private fun SampleOnlyBanner(
+    warning: String?,
+    guidance: String?,
+    onSetPassword: () -> Unit,
+    onSnooze: () -> Unit
+) {
+    LockerCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+    ) {
+        Text(
+            "DEMO MODE · sample data only",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.error
+        )
+        Spacer(Modifier.height(6.dp))
+        if (warning != null) {
+            Text(warning, style = MaterialTheme.typography.bodySmall)
+        }
+        if (guidance != null) {
+            Spacer(Modifier.height(6.dp))
+            Text(guidance, style = MaterialTheme.typography.bodySmall)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onSetPassword) { Text("Set a personal password") }
+            TextButton(onClick = onSnooze) { Text("Hide 1 h") }
+        }
+    }
+}
+
+@Composable
 private fun TrialVaultBanner(
     label: String,
     expired: Boolean,
     onSetPassword: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onSnooze: () -> Unit
 ) {
     val accent = if (expired) MaterialTheme.colorScheme.error else BrandAmber
     Surface(
@@ -1682,6 +1802,7 @@ private fun TrialVaultBanner(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f)
                 )
+                TextButton(onClick = onSnooze) { Text("Hide 1 h") }
                 TextButton(onClick = onDelete) {
                     Text("Delete trial", color = MaterialTheme.colorScheme.error)
                 }

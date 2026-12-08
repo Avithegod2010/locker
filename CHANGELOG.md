@@ -2,11 +2,145 @@
 
 All notable changes to Locker are recorded here. Versions follow the release tags on GitHub.
 
-## Unreleased
+## 1.15.0
 
-- **Restore review** - after opening a `.locker` archive, the preview now lists the items that will be added, replaced, or removed instead of showing counts only. The full list is shown in a review dialog before Merge or Replace is committed; merge never removes current items.
-- **Themed icon** - Android 13+ monochrome adaptive icon (`ic_launcher_monochrome`) so Locker matches the system themed-icon treatment.
-- **Download verification** - Obtainium setup and a plain "verify your download" guide with the permanent signing certificate SHA-256, plus the same fingerprint in `SECURITY.md`.
+- **Welcome guide** — a four-step tour after onboarding: what Locker can do, a live theme
+  picker, how security and privacy work, then the current release and a **Community & support**
+  button. Skippable, and replayable from **General → Show welcome guide**.
+- **Blue app icon** — the launcher icon is now a filled blue squircle with the white Locker
+  shield. The shield is scaled into the adaptive-icon safe zone so launcher masks no longer clip
+  its top or bottom.
+- **Complete update notes** — the post-update screen lists every release between the last version
+  you saw and this one, then opens the support page. The 1.14.0 gallery notes are reissued for
+  anyone who updated through the build that had no catalogue entry.
+- Version 1.15.0 (versionCode 18).
+
+## 1.14.0
+
+- **Private gallery** — a dedicated **Photos** destination with a date-grouped, square grid of
+  encrypted thumbnails, an albums strip built from your collections, a Favourites view, and
+  multi-select with albums and trash.
+- **Timeline rail** — a slim draggable scrollbar on the right edge jumps through months and shows
+  the month it lands on, so long libraries can be scrubbed instead of flicked.
+- **Album cards** — one cover, the album name and the count below it, with no text over the photo.
+- **Media details** — camera, lens, aperture, shutter, ISO, focal length, flash, GPS coordinates and
+  altitude, plus video codec, bitrate, frame rate and audio. GPS is stored encrypted with the item
+  and is still stripped from shared or exported copies.
+- **Full-screen viewer** — swipe between photos, pinch or double-tap to zoom, pan while zoomed,
+  swipe up for details (date, dimensions, size, duration, file name, albums), favourite, share,
+  export a decrypted copy, or move to trash. Videos open in the encrypted player.
+- **Capture-date timeline** — photo and video imports now read the real capture date from EXIF and
+  media metadata before EXIF is stripped, so the timeline is correct. EXIF orientation is applied
+  when decoding, so camera photos no longer open sideways.
+- **Import feedback** — per-item progress while encrypting, up to 50 photos or videos per pick, and
+  duplicates are detected by content hash and skipped instead of stored twice.
+- **Photos in the item list** — photos and videos stay in **Photos** by default. **General →
+  Gallery → Show photos in the item list** keeps them in sync with the home list and search.
+- **Blur previews** — optional blur on gallery thumbnails until they are opened or revealed with
+  the eye button.
+- **Slideshow** — start from the gallery, pause and resume, cycle the interval, shuffle, and keep
+  the screen on.
+- **Recorder fix** — pausing a voice memo now freezes the waveform completely; the strip no longer
+  keeps scrolling while the timer is stopped.
+- **Top bar** — the encryption shortcut is a solid shield instead of an outline with a heart.
+- Version 1.14.0 (versionCode 17).
+
+## Unreleased — 1.13.0
+
+- **Autofill:** the visited website is now read from any node in the assist structure, and a
+  saved login is matched against that origin instead of the browser package name. A save prompt
+  is also offered after a submitted login form.
+- **Import notes:** the entry is available in **About → Data** and **Security → Data**.
+- **Home layout:** the folder-only switch is under **General → Home layout**.
+- **Video:** exiting fullscreen restores portrait instead of leaving the player sideways.
+- Version 1.13.0 (versionCode 15).
+
+## Unreleased — 1.12.0
+
+Version **1.12.0** (versionCode **14**) on the release-candidate branch. No
+1.12.0 release has been published. Automated results are recorded in
+[docs/TESTING.md](docs/TESTING.md); no on-device verification for 1.12.0 has
+been recorded.
+
+### Added
+
+- **Post-update "What's new"** — after an upgrade the app shows a short summary
+  of highlights, improvements, bug fixes and security changes, followed by the
+  community page. The version seen is stored locally so the flow runs once.
+- **Community & Support page** — Telegram community, GitHub bug reports and
+  feature requests, community discussion, source code, other projects and app
+  sharing, reachable from **About**.
+- **Update centre** — **About → Check for updates** can read the latest public
+  GitHub release and download the signed APK when network access is enabled. A
+  download is only offered when the remote version is strictly newer, so an
+  older build is never installed as an "update". The APK is checked against the
+  release SHA-256 before installation, behind a development warning.
+- **Internet switch** — located in the navigation drawer, off by default; it
+  controls update checks/downloads and cloud backup only.
+- **Fresh-install restore from the welcome screen** — **Restore a vault** adopts
+  the archive's original master key, so items and files stay decryptable without
+  the old device, Keystore or biometrics. You choose a new vault password and
+  receive a new recovery code, which must be confirmed; the original recovery
+  code and paper shares are not in the backup.
+- **Full, read-only archive verification** — `BackupArchive.verify()` and
+  `BackupManager.verify()` authenticate every record, check the manifest,
+  record ids/duplicates, item references and file sizes, validate the end
+  checksum, and enforce resource limits. Available as **Verify backup**,
+  **Verify any .locker backup** and **Verify latest snapshot**. Header-only
+  `inspect()` is explicitly not verification.
+- **Recoverable restore** — encrypted staging, a non-sensitive
+  `RestoreJournal` (`staged` → `db_swapped` → `files_swapped` → `committed`),
+  the old vault kept aside, and startup recovery that finishes or reverses an
+  interrupted swap. Restore runs under a per-space mutex.
+- **Backup & recovery status** — last successful backup, last full verification,
+  size, destination and a generic error banner in **Backup & restore**.
+- **Sample-only safety gates** — a demo vault with only sample data cannot store
+  private items, import, share or use autofill, with a clear backup warning
+  while the public demo password is in force. No data is auto-deleted.
+- **Restore review** — after opening a `.locker` archive, the preview lists the
+  items that will be added, replaced, or removed instead of showing counts only.
+  The full list is shown in a review dialog before Merge or Replace is
+  committed; merge never removes current items.
+- **Themed icon** — Android 13+ monochrome adaptive icon
+  (`ic_launcher_monochrome`) so Locker matches the system themed-icon treatment.
+- **Download verification** — Obtainium setup and a plain "verify your download"
+  guide with the permanent signing certificate SHA-256, plus the same
+  fingerprint in `SECURITY.md`.
+
+### Changed
+
+- **Autofill matching is strict** — a saved website is offered only on an exact
+  host or exact reverse-DNS package match. Package-tail, parent-domain and
+  subdomain trust is removed, and no dataset is offered for an unverified or
+  local destination. Locked collections and biometric-gated items remain
+  excluded.
+- **Automatic backups verify before trusting a snapshot** — every daily snapshot
+  is fully verified, and only file names verified for this vault are eligible
+  for retention deletion.
+- **Documentation** — new recovery, backup-format, crypto, threat-model,
+  security-review, privacy, testing and known-limitations guides under `docs/`.
+
+### Fixed
+
+- **Interrupted restores** — a crash or force-stop during a restore is finished
+  or rolled back on the next launch instead of leaving a mix of old and new
+  database/files. Fresh-install failures discard the partial state.
+- **Failed guesses through alternate lock screens** are no longer free attempts
+  against the real vault's erase-after-N rule (see Security).
+
+### Security
+
+- **Constant-time verifier comparisons** — duress/decoy and hidden password
+  verifiers now use `MessageDigest.isEqual` rather than a short-circuiting
+  comparison.
+- **Failed-attempt accounting** — wrong guesses on the decoy, hidden and
+  per-collection lock paths increment one synchronously committed counter,
+  guarded by a mutex against concurrent guesses, with progressive backoff.
+- **Dependabot** — weekly grouped Gradle and GitHub Actions dependency updates.
+  Full-history Gitleaks and CI secret scanning were already present on main.
+
+No independent audit or external penetration test is claimed; see
+[docs/SECURITY-AUDIT.md](docs/SECURITY-AUDIT.md).
 
 ## 1.11.0
 

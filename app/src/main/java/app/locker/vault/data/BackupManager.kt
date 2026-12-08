@@ -2,9 +2,13 @@ package app.locker.vault.data
 
 import android.content.Context
 import android.net.Uri
+import app.locker.vault.core.AppPreferences
 import app.locker.vault.core.Crypto
 import app.locker.vault.core.SessionManager
+import app.locker.vault.core.SettingsBackup
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -37,7 +41,8 @@ data class BackupSummary(
     val itemsRestored: Int,
     val collectionsRestored: Int,
     val filesRestored: Int,
-    val replaced: Boolean
+    val replaced: Boolean,
+    val biometricReEnrollNeeded: Boolean = false
 )
 
 /**
@@ -71,7 +76,10 @@ class BackupManager(
     private val db: VaultDb,
     private val files: EncryptedFileStore,
     private val repository: VaultRepository,
-    private val session: SessionManager
+    private val session: SessionManager,
+    private val preferences: AppPreferences,
+    /** Shared with restore and wipe so these operations cannot interleave. */
+    private val operationMutex: Mutex = Mutex()
 ) {
     private val appContext = context.applicationContext
     private val resolver = appContext.contentResolver
@@ -80,7 +88,8 @@ class BackupManager(
         uri: Uri,
         password: CharArray,
         onProgress: (Float) -> Unit = {}
-    ): Result<BackupPreview> = withContext(Dispatchers.IO) {
+    ): Result<BackupPreview> = operationMutex.withLock {
+        withContext(Dispatchers.IO) {
         runCatching {
             if (password.size < 10) error("Use at least 10 characters for the backup password")
             val master = session.requireMasterKey()
@@ -155,6 +164,12 @@ class BackupManager(
                                 .toByteArray(Charsets.UTF_8)
                         )
                     }
+                    // Portable settings only: no verifiers, keys, counters or device paths.
+                    writer.writeBytes(
+                        TYPE_SETTINGS,
+                        "settings",
+                        SettingsBackup.encodeBytes(preferences.settings.value)
+                    )
                     items.forEachIndexed { index, row ->
                         writer.writeBytes(TYPE_ITEM, row.id, encodeItemRow(row))
                         onProgress(0.2f + 0.35f * (index + 1) / items.size.coerceAtLeast(1))
@@ -188,6 +203,7 @@ class BackupManager(
                 Crypto.wipe(master, derived, backupKey)
             }
         }
+        }
     }
 
     suspend fun inspect(
@@ -218,6 +234,32 @@ class BackupManager(
                 }
             }
         }
+    }
+
+    /**
+     * Full, read-only integrity check. Unlike [inspect] this decrypts and authenticates every
+     * record, checks the archive checksum, validates record ids, counts, payload references and
+     * file sizes, and applies resource limits. Nothing in the vault is modified.
+     */
+    suspend fun verify(
+        uri: Uri,
+        password: CharArray
+    ): Result<BackupArchive.VerificationReport> = withContext(Dispatchers.IO) {
+        runCatching {
+            val input = resolver.openInputStream(uri)
+                ?: error("Could not open the backup")
+            input.use { BackupArchive.verify(it, password) }
+        }
+    }
+
+    /** Best-effort size for status display; -1 when the provider does not report it. */
+    fun sizeOf(uri: Uri): Long = try {
+        resolver.query(uri, arrayOf(android.provider.OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+            val index = cursor.getColumnIndex(android.provider.OpenableColumns.SIZE)
+            if (index >= 0 && cursor.moveToFirst() && !cursor.isNull(index)) cursor.getLong(index) else -1L
+        } ?: -1L
+    } catch (_: Exception) {
+        -1L
     }
 
     /**
@@ -263,7 +305,7 @@ class BackupManager(
                     while (true) {
                         val record = reader.readHeader()
                         when (record.type) {
-                            TYPE_COLLECTION, TYPE_LEGACY, TYPE_PROFILE -> {
+                            TYPE_COLLECTION, TYPE_LEGACY, TYPE_PROFILE, TYPE_SETTINGS -> {
                                 // Metadata that does not affect the item diff, but
                                 // still has to be read to advance the record stream.
                                 reader.readBytes(MAX_METADATA)
@@ -344,6 +386,7 @@ class BackupManager(
                         val collections = mutableListOf<NameRow>()
                         val legacy = mutableListOf<NameRow>()
                         var profile: ByteArray? = null
+                        var backupSettings: JSONObject? = null
                         val stagedFiles = mutableMapOf<String, File>()
                         var verified = false
                         val reader = RecordReader(data, header.backupKey, header.prefix)
@@ -363,6 +406,12 @@ class BackupManager(
                                     val bytes = reader.readBytes(MAX_METADATA)
                                     val json = JSONObject(String(bytes, Charsets.UTF_8))
                                     profile = json.optString("payload").let(Crypto::b64decode)
+                                }
+                                TYPE_SETTINGS -> {
+                                    val bytes = reader.readBytes(MAX_METADATA)
+                                    backupSettings = runCatching {
+                                        JSONObject(String(bytes, Charsets.UTF_8))
+                                    }.getOrNull()
                                 }
                                 TYPE_ITEM -> {
                                     val bytes = reader.readBytes(MAX_METADATA)
@@ -451,6 +500,8 @@ class BackupManager(
                             }
                         }
                         onProgress(1f)
+                        // Optional portable settings; old backups have no such record.
+                        SettingsBackup.apply(preferences, backupSettings)
                         repository.refresh()
                         BackupSummary(
                             itemsRestored = itemsRestored,
@@ -769,6 +820,7 @@ class BackupManager(
         private const val TYPE_FILE = 5
         private const val TYPE_THUMB = 6
         private const val TYPE_END = 7
+        private const val TYPE_SETTINGS = 8
 
         private val AAD_BACKUP_MASTER = "locker:backup:master:v1".toByteArray()
         private val AAD_BACKUP_MANIFEST = "locker:backup:manifest:v1".toByteArray()

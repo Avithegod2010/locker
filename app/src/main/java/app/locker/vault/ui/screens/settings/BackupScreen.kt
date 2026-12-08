@@ -48,11 +48,14 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.documentfile.provider.DocumentFile
 import app.locker.vault.core.Formatting
+import app.locker.vault.core.TrialSafety
 import app.locker.vault.data.BackupItemChange
 import app.locker.vault.data.BackupSummary
 import app.locker.vault.data.RestoreDiff
+import app.locker.vault.data.RestoreKind
 import app.locker.vault.data.RestoreMode
 import app.locker.vault.data.RestorePreview
+import app.locker.vault.data.RestoreRequest
 import app.locker.vault.ui.LocalAppContainer
 import app.locker.vault.ui.components.LockerTextField
 import app.locker.vault.ui.components.PrimaryButton
@@ -100,6 +103,10 @@ fun BackupScreen(onBack: () -> Unit) {
     var showVerifyBackup by remember { mutableStateOf(false) }
     var verifyBackupPassword by remember { mutableStateOf("") }
     var verifyingBackup by remember { mutableStateOf(false) }
+    var verifyAnyUri by remember { mutableStateOf<Uri?>(null) }
+    var showCloudPassword by remember { mutableStateOf(false) }
+    var cloudPassword by remember { mutableStateOf("") }
+    var cloudConfirm by remember { mutableStateOf("") }
 
     val createLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/octet-stream")
@@ -139,6 +146,17 @@ fun BackupScreen(onBack: () -> Unit) {
         showRestorePassword = true
     }
 
+    val verifyAnyLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        app.session.endExternalActivity()
+        if (uri != null) {
+            verifyAnyUri = uri
+            verifyBackupPassword = ""
+            showVerifyBackup = true
+        }
+    }
+
     val treeLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
     ) { uri ->
@@ -155,15 +173,83 @@ fun BackupScreen(onBack: () -> Unit) {
     }
 
     SettingsScaffold(title = "Backup & restore", onBack = onBack) {
-        Spacer(Modifier.height(6.dp))
-        InfoBanner(
-            icon = Icons.Rounded.CloudOff,
-            tint = BrandMint,
-            title = "Your backup never leaves your control",
-            text = "Locker writes one encrypted .locker file to the destination you choose. There is no cloud account and the app cannot upload anything."
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Encrypted .locker archives, written only where you choose.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 6.dp)
         )
 
-        SettingsSectionTitle("Create")
+        SettingsSectionTitle("Status")
+        SettingsGroup {
+            SettingRow(
+                icon = Icons.Rounded.CheckCircle,
+                tint = BrandMint,
+                title = "Last successful backup",
+                subtitle = lastBackupLabel(settings.autoBackupLastAt),
+                value = if (settings.autoBackupLastSizeBytes > 0) {
+                    Formatting.bytes(settings.autoBackupLastSizeBytes)
+                } else "—",
+                onClick = {}
+            )
+            RowDivider()
+            SettingRow(
+                icon = Icons.Rounded.CheckCircle,
+                tint = BrandMint,
+                title = "Last full verification",
+                subtitle = if (settings.autoBackupLastVerifiedAt <= 0) {
+                    "None yet"
+                } else {
+                    "Verified ${SimpleDateFormat("d MMM yyyy, HH:mm", Locale.getDefault()).format(Date(settings.autoBackupLastVerifiedAt))}"
+                },
+                value = if (settings.autoBackupLastVerifiedAt > 0) "OK" else "—",
+                onClick = {}
+            )
+            RowDivider()
+            SettingRow(
+                icon = Icons.Rounded.CloudOff,
+                tint = BrandBlue,
+                title = "Backup destination",
+                subtitle = "Automatic snapshots stay on this device.",
+                value = if (settings.autoBackupTreeUri.isBlank()) "Not configured" else "Selected",
+                onClick = {}
+            )
+            RowDivider()
+            SettingRow(
+                icon = Icons.Rounded.CheckCircle,
+                tint = BrandViolet,
+                title = "Verify any .locker backup",
+                subtitle = "Full read-only check: tags, checksum, records and files.",
+                value = "Run",
+                onClick = {
+                    app.session.beginExternalActivity()
+                    verifyAnyLauncher.launch(arrayOf("*/*"))
+                }
+            )
+        }
+        if (settings.autoBackupLastError.isNotBlank()) {
+            Spacer(Modifier.height(10.dp))
+            InfoBanner(
+                icon = Icons.Rounded.Warning,
+                tint = MaterialTheme.colorScheme.error,
+                title = "A backup needs attention",
+                text = "Last automatic backup problem: ${settings.autoBackupLastError}. " +
+                    "Keep a verified copy elsewhere before relying on it."
+            )
+        }
+        if (app.isSampleOnly) {
+            Spacer(Modifier.height(10.dp))
+            InfoBanner(
+                icon = Icons.Rounded.Warning,
+                tint = MaterialTheme.colorScheme.error,
+                title = "Sample-only vault",
+                text = TrialSafety.publicPasswordBackupWarning(true)
+                    ?: "Set a personal password before backing up private data."
+            )
+        }
+
+        SettingsSectionTitle("Create a backup")
         SettingsGroup {
             SettingRow(
                 icon = Icons.Rounded.Archive,
@@ -178,14 +264,7 @@ fun BackupScreen(onBack: () -> Unit) {
             )
         }
 
-        SettingsSectionTitle("Daily snapshots")
-        InfoBanner(
-            icon = Icons.Rounded.CloudOff,
-            tint = BrandMint,
-            title = "Automatic, still offline",
-            text = "Locker writes one encrypted .locker snapshot per day into the folder you choose — only after you unlock with your password. Snapshots use that same password, and older ones beyond the keep limit are removed."
-        )
-        Spacer(Modifier.height(10.dp))
+        SettingsSectionTitle("Automatic backups")
         SettingsGroup {
             SettingSwitchRow(
                 icon = Icons.Rounded.Archive,
@@ -212,7 +291,7 @@ fun BackupScreen(onBack: () -> Unit) {
                 icon = Icons.Rounded.CheckCircle,
                 tint = BrandMint,
                 title = "Backup folder",
-                subtitle = "Where automatic snapshots are written.",
+                subtitle = "Any folder, including Google Drive.",
                 value = if (settings.autoBackupTreeUri.isBlank()) "Not chosen" else "Selected",
                 onClick = {
                     app.session.beginExternalActivity()
@@ -233,7 +312,7 @@ fun BackupScreen(onBack: () -> Unit) {
                 icon = Icons.Rounded.CheckCircle,
                 tint = BrandMint,
                 title = "Verify latest snapshot",
-                subtitle = "Restore drill: decrypts the newest archive without touching the vault.",
+                subtitle = "Decrypt the newest archive without touching the vault.",
                 value = if (verifyingBackup) "Checking…" else "Run",
                 onClick = {
                     when {
@@ -250,6 +329,80 @@ fun BackupScreen(onBack: () -> Unit) {
                         else -> {
                             verifyBackupPassword = ""
                             showVerifyBackup = true
+                        }
+                    }
+                }
+            )
+            RowDivider()
+            SettingRow(
+                icon = Icons.Rounded.Archive,
+                tint = BrandMint,
+                title = "Back up now",
+                subtitle = "Write one encrypted archive to the chosen folder.",
+                value = "Run",
+                onClick = {
+                    if (settings.autoBackupTreeUri.isBlank()) {
+                        app.session.beginExternalActivity()
+                        treeLauncher.launch(null)
+                    } else {
+                        cloudPassword = ""
+                        cloudConfirm = ""
+                        showCloudPassword = true
+                    }
+                }
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        WhyNote(
+            "Daily snapshots run after you unlock with your password, and older ones beyond the keep limit are removed. The folder can be local or Google Drive; the provider only ever sees encrypted bytes because Android's system picker writes the file, and no cloud account is connected inside Locker."
+        )
+
+        if (showCloudPassword) {
+            BackupPasswordDialog(
+                title = "Backup password",
+                description = "This password encrypts the archive. It is separate from your vault password and is required to restore it.",
+                password = cloudPassword,
+                confirm = cloudConfirm,
+                onPassword = { cloudPassword = it },
+                onConfirm = { cloudConfirm = it },
+                onDismiss = { showCloudPassword = false },
+                onContinue = {
+                    val password = cloudPassword
+                    val treeUri = settings.autoBackupTreeUri
+                    showCloudPassword = false
+                    cloudPassword = ""
+                    cloudConfirm = ""
+                    if (password.length < 10 || treeUri.isBlank()) return@BackupPasswordDialog
+                    progressTitle = "Encrypting backup"
+                    progress = 0f
+                    error = null
+                    status = null
+                    scope.launch {
+                        val result = withContext(Dispatchers.IO) {
+                            runCatching {
+                                val tree = DocumentFile.fromTreeUri(context, Uri.parse(treeUri))
+                                    ?: error("Cloud folder is unavailable")
+                                val target = tree.createFile(
+                                    "application/octet-stream",
+                                    app.backupManager.suggestedFileName()
+                                ) ?: error("Could not create the cloud backup file")
+                                val created = app.backupManager.createBackup(
+                                    uri = target.uri,
+                                    password = password.toCharArray(),
+                                    onProgress = { progress = it }
+                                )
+                                if (created.isFailure) {
+                                    target.delete()
+                                    throw created.exceptionOrNull() ?: IllegalStateException("Cloud backup failed")
+                                }
+                                target
+                            }
+                        }
+                        progress = null
+                        result.onSuccess {
+                            status = "Backup created · encrypted .locker archive"
+                        }.onFailure {
+                            error = it.message ?: "Could not create the cloud backup"
                         }
                     }
                 }
@@ -295,11 +448,11 @@ fun BackupScreen(onBack: () -> Unit) {
                 onDismissRequest = { if (!verifyingBackup) showVerifyBackup = false },
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                 shape = RoundedCornerShape(28.dp),
-                title = { Text("Verify latest snapshot") },
+                title = { Text(if (verifyAnyUri != null) "Verify backup" else "Verify latest snapshot") },
                 text = {
                     Column {
                         Text(
-                            "Enter the backup password (usually your vault password). The newest automatic archive is decrypted and checked; the vault is not modified.",
+                            "Enter the backup password. Every record is decrypted and authenticated, the checksum is checked, and the vault is not modified.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -323,7 +476,7 @@ fun BackupScreen(onBack: () -> Unit) {
                             verifyBackupPassword = ""
                             verifyingBackup = true
                             scope.launch {
-                                val latest = withContext(Dispatchers.IO) {
+                                val target = verifyAnyUri ?: withContext(Dispatchers.IO) {
                                     runCatching {
                                         DocumentFile.fromTreeUri(
                                             context,
@@ -335,9 +488,11 @@ fun BackupScreen(onBack: () -> Unit) {
                                                     it.name?.startsWith("Locker-backup-") == true
                                             }
                                             ?.maxByOrNull { it.name.orEmpty() }
+                                            ?.uri
                                     }.getOrNull()
                                 }
-                                if (latest == null) {
+                                verifyAnyUri = null
+                                if (target == null) {
                                     verifyingBackup = false
                                     showVerifyBackup = false
                                     android.widget.Toast.makeText(
@@ -348,17 +503,21 @@ fun BackupScreen(onBack: () -> Unit) {
                                     return@launch
                                 }
                                 val result = withContext(Dispatchers.IO) {
-                                    app.backupManager.inspect(
-                                        latest.uri,
-                                        password.toCharArray()
-                                    )
+                                    app.backupManager.verify(target, password.toCharArray())
                                 }
                                 verifyingBackup = false
                                 showVerifyBackup = false
                                 android.widget.Toast.makeText(
                                     context,
                                     result.fold(
-                                        { "Snapshot verified · ${it.itemCount} items" },
+                                        { report ->
+                                            if (report.isHealthy) {
+                                                "Verified · ${report.itemCount} items · " +
+                                                    "${report.fileCount} file records"
+                                            } else {
+                                                "FAILED · ${report.issues.size} problem(s) found"
+                                            }
+                                        },
                                         { it.message ?: "Verification failed" }
                                     ),
                                     android.widget.Toast.LENGTH_LONG
@@ -461,10 +620,8 @@ fun BackupScreen(onBack: () -> Unit) {
         }
 
         Spacer(Modifier.height(12.dp))
-        Text(
-            "The backup password is separate from your vault password. Without it, the file cannot be opened, even by us.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
+        WhyNote(
+            "The backup password is separate from your vault password. Without it the file cannot be opened, even by us."
         )
         Spacer(Modifier.height(34.dp))
     }
@@ -557,7 +714,10 @@ fun BackupScreen(onBack: () -> Unit) {
                     onDone = { summary ->
                         progress = null
                         lastSummary = summary
-                        status = "Restored ${summary.itemsRestored} items and ${summary.filesRestored} files"
+                        status = "Restored ${summary.itemsRestored} items and ${summary.filesRestored} files" +
+                            if (summary.biometricReEnrollNeeded) {
+                                " · enable biometric unlock again in Security"
+                            } else ""
                         preview = null
                     },
                     onError = { error = it; progress = null }
@@ -581,13 +741,28 @@ private fun performRestore(
         return
     }
     app.appScope.launch {
-        val result = app.backupManager.restore(
-            uri = uri,
-            password = password.toCharArray(),
-            mode = mode,
-            onProgress = onProgress
-        )
-        result.onSuccess(onDone).onFailure { onError(it.message ?: "Could not restore backup") }
+        val kind = if (mode == RestoreMode.REPLACE) {
+            RestoreKind.SAME_VAULT_REPLACE
+        } else {
+            RestoreKind.SAME_VAULT_MERGE
+        }
+        val passwordCopy = password.toCharArray()
+        val result = try {
+            app.restoreCoordinator.restore(RestoreRequest(uri, passwordCopy, kind))
+        } finally {
+            passwordCopy.fill('\u0000')
+        }
+        result.onSuccess { summary ->
+            onDone(
+                BackupSummary(
+                    itemsRestored = summary.itemsRestored,
+                    collectionsRestored = summary.collectionsRestored,
+                    filesRestored = summary.filesRestored,
+                    replaced = mode == RestoreMode.REPLACE,
+                    biometricReEnrollNeeded = summary.biometricReEnrollNeeded
+                )
+            )
+        }.onFailure { onError(it.message ?: "Could not restore backup") }
     }
 }
 

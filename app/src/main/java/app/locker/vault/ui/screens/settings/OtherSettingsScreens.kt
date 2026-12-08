@@ -1,10 +1,14 @@
 package app.locker.vault.ui.screens.settings
 
 import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,22 +26,36 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Archive
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.NoteAdd
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -54,6 +72,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -65,157 +84,122 @@ import app.locker.vault.BuildConfig
 import app.locker.vault.R
 import app.locker.vault.core.Formatting
 import app.locker.vault.core.SortMode
-import app.locker.vault.core.ThemeMode
 import app.locker.vault.data.VaultProfile
 import app.locker.vault.ui.LocalAppContainer
 import app.locker.vault.ui.components.FilterPill
 import app.locker.vault.ui.components.LockerCard
 import app.locker.vault.ui.components.LockerTextField
 import app.locker.vault.ui.components.PrimaryButton
-import app.locker.vault.ui.theme.AccentThemes
+import app.locker.vault.ui.components.ProfileAvatar
+import app.locker.vault.ui.components.avatarBase64FromUri
 import app.locker.vault.ui.theme.BrandAmber
 import app.locker.vault.ui.theme.BrandBlue
 import app.locker.vault.ui.theme.BrandMint
 import app.locker.vault.ui.theme.BrandViolet
+import app.locker.vault.ui.theme.ThemePalette
+import app.locker.vault.ui.theme.resolveTheme
+import app.locker.vault.ui.theme.themePalettes
 import kotlinx.coroutines.launch
 
 @Composable
-fun AppearanceSettingsScreen(onBack: () -> Unit) {
+fun AppearanceSettingsScreen(
+    onBack: () -> Unit,
+    onOpenThemeEditor: (String?) -> Unit = {}
+) {
     val app = LocalAppContainer.current
     val settings by app.preferences.settings.collectAsStateWithLifecycle()
     val dynamicSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val systemDark = isSystemInDarkTheme()
+    val palettes = remember(settings.customThemesJson) { themePalettes(settings) }
+    val themeKey = listOf(
+        settings.themeId,
+        settings.followSystem,
+        settings.lightThemeId,
+        settings.darkThemeId,
+        settings.customThemesJson,
+        systemDark
+    )
+    val active = remember(themeKey) { resolveTheme(settings, systemDark) }
+    val lightThemes = palettes.filter { !it.isDark && !it.custom }
+    val darkThemes = palettes.filter { it.isDark && !it.custom }
+    val customThemes = palettes.filter { it.custom }
+
+    fun select(palette: ThemePalette) {
+        app.preferences.selectTheme(palette.id, palette.isDark)
+    }
 
     SettingsScaffold(title = "Appearance", onBack = onBack) {
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "Theme",
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-            color = MaterialTheme.colorScheme.onSurface
-        )
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            ThemePreviewCard(
-                label = "System",
-                mode = ThemeMode.SYSTEM,
-                selected = settings.themeMode == ThemeMode.SYSTEM,
-                onClick = { app.preferences.setThemeMode(ThemeMode.SYSTEM) },
-                modifier = Modifier.weight(1f)
-            )
-            ThemePreviewCard(
-                label = "Light",
-                mode = ThemeMode.LIGHT,
-                selected = settings.themeMode == ThemeMode.LIGHT,
-                onClick = { app.preferences.setThemeMode(ThemeMode.LIGHT) },
-                modifier = Modifier.weight(1f)
-            )
-            ThemePreviewCard(
-                label = "Dark",
-                mode = ThemeMode.DARK,
-                selected = settings.themeMode == ThemeMode.DARK,
-                onClick = { app.preferences.setThemeMode(ThemeMode.DARK) },
-                modifier = Modifier.weight(1f)
+        Spacer(Modifier.height(6.dp))
+        SettingsGroup {
+            SettingSwitchRow(
+                icon = Icons.Rounded.BrightnessAuto,
+                tint = BrandBlue,
+                title = "Follow system",
+                subtitle = if (settings.followSystem) {
+                    "Using ${active.label} for the current system mode."
+                } else {
+                    "Switch between your last light and dark theme automatically."
+                },
+                checked = settings.followSystem,
+                onCheckedChange = { enabled ->
+                    if (enabled) {
+                        app.preferences.setFollowSystem(true)
+                    } else {
+                        app.preferences.selectTheme(active.id, active.isDark)
+                    }
+                }
             )
         }
 
-        SettingsSectionTitle("Accent color")
+        SettingsSectionTitle("Light")
+        ThemeGrid(themes = lightThemes, activeId = active.id, onSelect = ::select)
+
+        SettingsSectionTitle("Dark")
+        ThemeGrid(themes = darkThemes, activeId = active.id, onSelect = ::select)
+
+        SettingsSectionTitle("Your themes")
+        if (customThemes.isNotEmpty()) {
+            ThemeGrid(
+                themes = customThemes,
+                activeId = active.id,
+                onSelect = ::select,
+                onEdit = { palette -> onOpenThemeEditor(palette.id) }
+            )
+        }
+        CreateThemeCard(onClick = { onOpenThemeEditor(null) })
+
+        if (settings.dynamicColor && dynamicSupported) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Wallpaper colours are on and temporarily override the selected theme.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 6.dp)
+            )
+        }
+
+        SettingsSectionTitle("Options")
         SettingsGroup {
-            Column(Modifier.padding(vertical = 14.dp)) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    AccentThemes.forEach { accent ->
-                        val selected = settings.accentId == accent.id
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Box(
-                                Modifier
-                                    .size(42.dp)
-                                    .clip(CircleShape)
-                                    .background(accent.swatch)
-                                    .border(
-                                        width = if (selected) 3.dp else 1.dp,
-                                        color = if (selected) {
-                                            MaterialTheme.colorScheme.onSurface
-                                        } else {
-                                            MaterialTheme.colorScheme.outlineVariant
-                                        },
-                                        shape = CircleShape
-                                    )
-                                    .clickable { app.preferences.setAccent(accent.id) },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (selected) {
-                                    Icon(
-                                        Icons.Rounded.Check,
-                                        contentDescription = "Selected",
-                                        tint = Color(0xFF06101A),
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.height(5.dp))
-                            Text(
-                                accent.label,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (selected) {
-                                    MaterialTheme.colorScheme.onSurface
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                }
-                            )
-                        }
-                    }
-                }
-                if (settings.dynamicColor && dynamicSupported) {
-                    Text(
-                        "Wallpaper colors are on — the accent presets are overridden until you turn that off.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                    )
-                }
-            }
-            RowDivider()
             SettingSwitchRow(
                 icon = Icons.Rounded.DarkMode,
-                tint = BrandBlue,
+                tint = BrandViolet,
                 title = "True black",
-                subtitle = "Pure #000000 background in dark mode for OLED screens.",
+                subtitle = "Pure #000000 surfaces for dark themes.",
                 checked = settings.trueBlack,
                 onCheckedChange = { app.preferences.setTrueBlack(it) }
             )
-        }
-
-        SettingsSectionTitle("Material You")
-        SettingsGroup {
-            SettingSwitchRow(
-                icon = Icons.Rounded.Palette,
-                tint = BrandViolet,
-                title = "Use wallpaper colors",
-                subtitle = if (dynamicSupported) {
-                    "Let Android Material You tint Locker from your wallpaper."
-                } else {
-                    "Dynamic color requires Android 12 or newer."
-                },
-                checked = settings.dynamicColor && dynamicSupported,
-                enabled = dynamicSupported,
-                onCheckedChange = { app.preferences.setDynamicColor(it) }
-            )
-        }
-        Spacer(Modifier.height(10.dp))
-        InfoBanner(
-            icon = Icons.Rounded.Info,
-            tint = BrandBlue,
-            title = "Material You, with a Locker accent",
-            text = if (settings.dynamicColor && dynamicSupported) {
-                "Locker is using colors derived from your wallpaper. The rest of the interface still follows Material 3 shapes, motion, and type."
-            } else {
-                "Locker uses its own deep blue palette on top of Material 3 components. Turn on wallpaper colors for a fully personal theme."
+            if (dynamicSupported) {
+                RowDivider()
+                SettingSwitchRow(
+                    icon = Icons.Rounded.Palette,
+                    tint = BrandMint,
+                    title = "Use wallpaper colours",
+                    subtitle = "Let Material You tint Locker instead of the theme.",
+                    checked = settings.dynamicColor,
+                    onCheckedChange = { app.preferences.setDynamicColor(it) }
+                )
             }
-        )
+        }
 
         SettingsSectionTitle("Feedback")
         SettingsGroup {
@@ -223,62 +207,10 @@ fun AppearanceSettingsScreen(onBack: () -> Unit) {
                 icon = Icons.Rounded.Vibration,
                 tint = BrandMint,
                 title = "Haptic feedback",
-                subtitle = "A subtle vibration when you tap cards, chips, and primary actions.",
+                subtitle = "A subtle vibration when you tap cards and actions.",
                 checked = settings.haptics,
                 onCheckedChange = { app.preferences.setHaptics(it) }
             )
-        }
-
-        SettingsSectionTitle("Preview")
-        LockerCard(
-            shape = RoundedCornerShape(26.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(
-                    modifier = Modifier.size(54.dp),
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_shield_heart),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(28.dp)
-                        )
-                    }
-                }
-                Spacer(Modifier.width(14.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        "Locker",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        "Private by default",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                ) {
-                    Icon(
-                        Icons.Rounded.Lock,
-                        contentDescription = null,
-                        modifier = Modifier.padding(10.dp).size(18.dp)
-                    )
-                }
-            }
-            Spacer(Modifier.height(16.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterPill("Important", selected = true, onClick = {})
-                FilterPill("Documents", selected = false, onClick = {})
-            }
         }
 
         Spacer(Modifier.height(36.dp))
@@ -286,89 +218,170 @@ fun AppearanceSettingsScreen(onBack: () -> Unit) {
 }
 
 @Composable
-private fun ThemePreviewCard(
-    label: String,
-    mode: ThemeMode,
+private fun ThemeGrid(
+    themes: List<ThemePalette>,
+    activeId: String,
+    onSelect: (ThemePalette) -> Unit,
+    onEdit: ((ThemePalette) -> Unit)? = null
+) {
+    themes.chunked(2).forEach { pair ->
+        Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            pair.forEach { palette ->
+                val editAction = onEdit
+                ThemeCard(
+                    palette = palette,
+                    selected = palette.id == activeId,
+                    onClick = { onSelect(palette) },
+                    onEdit = if (palette.custom && editAction != null) {
+                        { editAction(palette) }
+                    } else {
+                        null
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            if (pair.size == 1) Spacer(Modifier.weight(1f))
+        }
+        Spacer(Modifier.height(9.dp))
+    }
+}
+
+@Composable
+private fun ThemeCard(
+    palette: ThemePalette,
     selected: Boolean,
     onClick: () -> Unit,
+    onEdit: (() -> Unit)?,
     modifier: Modifier = Modifier
 ) {
-    val darkBg = Color(0xFF0B0F12)
-    val lightBg = Color(0xFFF2F5F9)
-    val accent = MaterialTheme.colorScheme.primary
+    val scheme = palette.scheme
     Surface(
         onClick = onClick,
-        modifier = modifier
-            .height(118.dp)
-            .then(
-                if (selected) Modifier.border(2.dp, accent, RoundedCornerShape(22.dp))
-                else Modifier.border(
-                    1.dp,
-                    MaterialTheme.colorScheme.outlineVariant,
-                    RoundedCornerShape(22.dp)
-                )
-            ),
         shape = RoundedCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = androidx.compose.foundation.BorderStroke(
+            width = if (selected) 2.dp else 1.dp,
+            color = if (selected) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.outlineVariant
+            }
+        ),
+        modifier = modifier.height(142.dp)
     ) {
-        Column(
-            Modifier.padding(10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
+        Column(Modifier.padding(8.dp)) {
             Box(
                 Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(
-                        when (mode) {
-                            ThemeMode.DARK -> Brush.linearGradient(listOf(darkBg, darkBg))
-                            ThemeMode.LIGHT -> Brush.linearGradient(listOf(lightBg, lightBg))
-                            ThemeMode.SYSTEM -> Brush.linearGradient(listOf(darkBg, lightBg))
-                        }
-                    )
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(scheme.background)
+                    .padding(9.dp)
             ) {
-                Column(
-                    Modifier
-                        .fillMaxSize()
-                        .padding(8.dp)
-                ) {
+                Column(Modifier.fillMaxSize()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier
+                                .width(34.dp)
+                                .height(6.dp)
+                                .clip(CircleShape)
+                                .background(scheme.onBackground.copy(alpha = 0.85f))
+                        )
+                        Spacer(Modifier.weight(1f))
+                        Box(
+                            Modifier
+                                .size(10.dp)
+                                .clip(CircleShape)
+                                .background(scheme.primary)
+                        )
+                    }
+                    Spacer(Modifier.height(7.dp))
                     Box(
                         Modifier
-                            .width(30.dp)
-                            .height(5.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (mode == ThemeMode.LIGHT) Color(0xFF263238)
-                                else Color.White.copy(alpha = 0.85f)
-                            )
+                            .fillMaxWidth()
+                            .height(26.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(scheme.surfaceContainerHigh)
                     )
                     Spacer(Modifier.height(5.dp))
                     Box(
                         Modifier
-                            .width(48.dp)
-                            .height(4.dp)
-                            .clip(CircleShape)
-                            .background(accent.copy(alpha = 0.75f))
+                            .fillMaxWidth(0.7f)
+                            .height(18.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(scheme.surfaceContainer)
                     )
                 }
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(7.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    label,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurface
+                    palette.label,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
+                if (onEdit != null) {
+                    IconButton(onClick = onEdit, modifier = Modifier.size(26.dp)) {
+                        Icon(
+                            Icons.Rounded.Edit,
+                            contentDescription = "Edit theme",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
                 if (selected) {
-                    Spacer(Modifier.width(4.dp))
                     Icon(
                         Icons.Rounded.Check,
                         contentDescription = "Selected",
-                        tint = accent,
-                        modifier = Modifier.size(14.dp)
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CreateThemeCard(onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp,
+            MaterialTheme.colorScheme.outlineVariant
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(66.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 15.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                Icons.Rounded.Add,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(22.dp)
+            )
+            Spacer(Modifier.width(11.dp))
+            Column {
+                Text(
+                    "Create a theme",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    "Pick your own colours and preview them live.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     }
@@ -383,42 +396,84 @@ fun GeneralSettingsScreen(onBack: () -> Unit) {
     val legacy by app.repository.legacyContacts.collectAsStateWithLifecycle()
     val active = items.filter { it.deletedAt == null }
     val bytes = active.sumOf { it.sizeBytes }
+    var showSort by remember { mutableStateOf(false) }
+
+    val sortModes = listOf(SortMode.NEWEST, SortMode.OLDEST, SortMode.NAME)
+    val sortOptions = listOf(
+        ChoiceOption("Newest first", "Recently edited items appear first"),
+        ChoiceOption("Oldest first", "Original items appear first"),
+        ChoiceOption("Name A–Z", "Alphabetical by title")
+    )
+    val sortIndex = sortModes.indexOf(settings.sortMode).coerceAtLeast(0)
 
     SettingsScaffold(title = "General", onBack = onBack) {
-        Spacer(Modifier.height(6.dp))
-        InfoBanner(
-            icon = Icons.Rounded.Storage,
-            tint = BrandMint,
-            title = "Everything lives here",
-            text = "${active.size} items · ${Formatting.bytes(bytes)} · ${collections.size} collections · ${legacy.size} legacy contacts. All encrypted on this device."
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "${active.size} items · ${Formatting.bytes(bytes)} · ${collections.size} collections · ${legacy.size} contacts",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 6.dp)
         )
 
-        SettingsSectionTitle("Sorting")
+        SettingsSectionTitle("Browsing")
         SettingsGroup {
-            listOf(
-                Triple(SortMode.NEWEST, "Newest first", "Recently edited items appear first"),
-                Triple(SortMode.OLDEST, "Oldest first", "Original items appear first"),
-                Triple(SortMode.NAME, "Name A–Z", "Alphabetical by title")
-            ).forEachIndexed { index, (mode, label, description) ->
-                if (index > 0) RowDivider()
-                SettingRow(
-                    icon = Icons.Rounded.Settings,
-                    tint = BrandBlue,
-                    title = label,
-                    subtitle = description,
-                    trailing = {
-                        if (settings.sortMode == mode) {
-                            Icon(
-                                Icons.Rounded.Check,
-                                contentDescription = "Selected",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    },
-                    onClick = { app.preferences.setSortMode(mode) }
-                )
-            }
+            SettingRow(
+                icon = Icons.Rounded.Settings,
+                tint = BrandBlue,
+                title = "Sort items",
+                subtitle = "The default order on the home screen.",
+                value = sortOptions[sortIndex].label,
+                onClick = { showSort = true }
+            )
+            RowDivider()
+            SettingSwitchRow(
+                icon = Icons.Rounded.Folder,
+                tint = BrandViolet,
+                title = "Show folders only",
+                subtitle = "Home lists collections; open one to see its items.",
+                checked = settings.homeFolderOnly,
+                onCheckedChange = { app.preferences.setHomeFolderOnly(it) }
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        WhyNote(
+            "With folders only on, search and filters still work and nothing is moved or deleted. Turn it off any time."
+        )
+
+        SettingsSectionTitle("Gallery")
+        SettingsGroup {
+            SettingSwitchRow(
+                icon = Icons.Rounded.PhotoLibrary,
+                tint = BrandMint,
+                title = "Show photos in the item list",
+                subtitle = "Keep photos and videos in sync with the home list, not just Photos.",
+                checked = settings.photosInList,
+                onCheckedChange = { app.preferences.setPhotosInList(it) }
+            )
+            RowDivider()
+            SettingSwitchRow(
+                icon = Icons.Rounded.VisibilityOff,
+                tint = BrandViolet,
+                title = "Blur previews",
+                subtitle = "Gallery thumbnails stay blurred until you open or reveal them.",
+                checked = settings.blurPhotoPreviews,
+                onCheckedChange = { app.preferences.setBlurPhotoPreviews(it) }
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        WhyNote(
+            "Photos always live in Photos. Turning sync on only adds them to the home list and search; nothing is copied."
+        )
+
+        SettingsSectionTitle("Help")
+        SettingsGroup {
+            SettingRow(
+                icon = Icons.Rounded.AutoAwesome,
+                tint = BrandViolet,
+                title = "Show welcome guide",
+                subtitle = "Replay the short tour of features, themes and privacy.",
+                onClick = { app.preferences.setOnboardingGuideSeen(false) }
+            )
         }
 
         SettingsSectionTitle("Storage")
@@ -427,86 +482,109 @@ fun GeneralSettingsScreen(onBack: () -> Unit) {
                 icon = Icons.Rounded.Storage,
                 tint = BrandAmber,
                 title = "Auto-delete trash",
-                subtitle = "Permanently erase trashed items after 30 days.",
+                subtitle = "Erase trashed items after 30 days.",
                 checked = settings.autoPurgeTrash,
                 onCheckedChange = { app.preferences.setAutoPurgeTrash(it) }
-            )
-            RowDivider()
-            SettingRow(
-                icon = Icons.Rounded.Shield,
-                tint = BrandMint,
-                title = "Screenshot protection",
-                subtitle = "Managed from Security settings.",
-                value = if (settings.blockScreenshots) "On" else "Off"
-            )
-            RowDivider()
-            SettingRow(
-                icon = Icons.Rounded.Lock,
-                tint = BrandViolet,
-                title = "Auto-lock",
-                subtitle = "Managed from Security settings.",
-                value = when (settings.autoLockSeconds) {
-                    0 -> "Immediate"
-                    30 -> "30s"
-                    60 -> "1m"
-                    300 -> "5m"
-                    900 -> "15m"
-                    else -> "${settings.autoLockSeconds}s"
-                }
-            )
-        }
-
-        SettingsSectionTitle("About this build")
-        SettingsGroup {
-            SettingRow(
-                icon = Icons.Rounded.Info,
-                tint = BrandViolet,
-                title = "Version",
-                value = "${BuildConfig.VERSION_NAME}${if (BuildConfig.DEV_BUILD) " (dev)" else ""}"
-            )
-            RowDivider()
-            SettingRow(
-                icon = Icons.Rounded.Security,
-                tint = BrandMint,
-                title = "Network access",
-                subtitle = "Locker has no INTERNET permission.",
-                value = "None"
             )
         }
 
         Spacer(Modifier.height(36.dp))
     }
+
+    if (showSort) {
+        ChoiceDialog(
+            title = "Sort items",
+            options = sortOptions,
+            selectedIndex = sortIndex,
+            onSelect = { index -> app.preferences.setSortMode(sortModes[index]) },
+            onDismiss = { showSort = false }
+        )
+    }
 }
 
 @Composable
-fun AccountScreen(onBack: () -> Unit) {
+fun AccountScreen(
+    onBack: () -> Unit,
+    onOpenSecurity: () -> Unit = {},
+    onOpenBackup: () -> Unit = {}
+) {
     val app = LocalAppContainer.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val profile by app.repository.profile.collectAsStateWithLifecycle()
     val items by app.repository.items.collectAsStateWithLifecycle()
     val collections by app.repository.collections.collectAsStateWithLifecycle()
-    val legacy by app.repository.legacyContacts.collectAsStateWithLifecycle()
-    val active = items.filter { it.deletedAt == null }
+    val active = items.filter { it.deletedAt == null && it.archivedAt == null }
     var showEdit by remember { mutableStateOf(false) }
-    val initial = profile.name.trim().take(1).uppercase().ifBlank { "L" }
+    var savingAvatar by remember { mutableStateOf(false) }
+    var avatarError by remember { mutableStateOf<String?>(null) }
+
+    val pickAvatar = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            savingAvatar = true
+            avatarError = null
+            scope.launch {
+                val avatar = avatarBase64FromUri(context, uri)
+                savingAvatar = false
+                if (avatar == null) {
+                    avatarError = "That image could not be read."
+                } else {
+                    app.repository.saveProfile(profile.name, profile.email, avatar)
+                        .onFailure { avatarError = "Could not save the photo." }
+                }
+            }
+        }
+    }
+
+    val openPhotoPicker: () -> Unit = {
+        pickAvatar.launch(
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+        )
+    }
 
     SettingsScaffold(title = "Account", onBack = onBack) {
         Spacer(Modifier.height(8.dp))
         LockerCard(shape = RoundedCornerShape(28.dp), modifier = Modifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(66.dp)
-                        .background(
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
-                            CircleShape
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        initial,
-                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
-                        color = MaterialTheme.colorScheme.primary
-                    )
+                Box {
+                    Box(
+                        modifier = Modifier
+                            .size(72.dp)
+                            .clip(CircleShape)
+                            .clickable(onClickLabel = "Change profile photo") {
+                                openPhotoPicker()
+                            }
+                    ) {
+                        ProfileAvatar(
+                            avatarBase64 = profile.avatarBase64,
+                            name = profile.name,
+                            size = 72.dp
+                        )
+                    }
+                    Surface(
+                        onClick = openPhotoPicker,
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .size(26.dp)
+                            .border(
+                                2.dp,
+                                MaterialTheme.colorScheme.surfaceContainer,
+                                CircleShape
+                            )
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.Rounded.PhotoCamera,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    }
                 }
                 Spacer(Modifier.width(15.dp))
                 Column(modifier = Modifier.weight(1f)) {
@@ -542,6 +620,30 @@ fun AccountScreen(onBack: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+            if (savingAvatar) {
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(14.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        "Saving photo…",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            avatarError?.let { message ->
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    message,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
         }
 
         SettingsSectionTitle("Your vault")
@@ -566,21 +668,22 @@ fun AccountScreen(onBack: () -> Unit) {
             )
         }
 
-        SettingsSectionTitle("Privacy")
+        SettingsSectionTitle("Shortcuts")
         SettingsGroup {
             SettingRow(
-                icon = Icons.Rounded.Person,
+                icon = Icons.Rounded.Shield,
                 tint = BrandBlue,
-                title = "Profile",
-                subtitle = "Display name and label for this local vault.",
-                onClick = { showEdit = true }
+                title = "Security",
+                subtitle = "Passwords, biometrics, and auto-lock.",
+                onClick = onOpenSecurity
             )
             RowDivider()
             SettingRow(
-                icon = Icons.Rounded.Fingerprint,
-                tint = BrandViolet,
-                title = "Biometrics",
-                subtitle = "Managed from Security settings."
+                icon = Icons.Rounded.Archive,
+                tint = BrandMint,
+                title = "Backup & restore",
+                subtitle = "Encrypted backups and restore preview.",
+                onClick = onOpenBackup
             )
             RowDivider()
             SettingRow(
@@ -590,14 +693,6 @@ fun AccountScreen(onBack: () -> Unit) {
                 onClick = { app.lockNow() }
             )
         }
-
-        SettingsSectionTitle("Emergency")
-        InfoBanner(
-            icon = Icons.Rounded.Shield,
-            tint = BrandAmber,
-            title = "${legacy.size} legacy contacts saved",
-            text = "Your legacy contacts and notes are encrypted like everything else. Nothing is sent to them automatically."
-        )
         Spacer(Modifier.height(36.dp))
     }
 
@@ -624,7 +719,7 @@ private fun StatTile(
         Column(Modifier.padding(horizontal = 13.dp, vertical = 15.dp)) {
             Text(
                 value,
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                 color = tint,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -674,6 +769,28 @@ private fun EditProfileDialog(profile: VaultProfile, onDismiss: () -> Unit) {
                     placeholder = "you@example.com",
                     label = "Label or email"
                 )
+                if (profile.avatarBase64 != null) {
+                    Spacer(Modifier.height(4.dp))
+                    TextButton(
+                        enabled = !saving,
+                        onClick = {
+                            saving = true
+                            scope.launch {
+                                app.repository.saveProfile(name, email, null)
+                                    .onSuccess { onDismiss() }
+                                    .onFailure {
+                                        saving = false
+                                        error = "Could not remove photo"
+                                    }
+                            }
+                        }
+                    ) {
+                        Text(
+                            "Remove photo",
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
                 if (error != null) {
                     Spacer(Modifier.height(10.dp))
                     Text(
@@ -690,7 +807,7 @@ private fun EditProfileDialog(profile: VaultProfile, onDismiss: () -> Unit) {
                 onClick = {
                     saving = true
                     scope.launch {
-                        app.repository.saveProfile(name, email)
+                        app.repository.saveProfile(name, email, profile.avatarBase64)
                             .onSuccess { onDismiss() }
                             .onFailure {
                                 saving = false
@@ -710,7 +827,9 @@ private fun EditProfileDialog(profile: VaultProfile, onDismiss: () -> Unit) {
 @Composable
 fun AboutScreen(
     onBack: () -> Unit,
-    onDiagnostics: () -> Unit = {}
+    onDiagnostics: () -> Unit = {},
+    onCommunitySupport: () -> Unit = {},
+    onUpdates: () -> Unit = {}
 ) {
     SettingsScaffold(title = "About", onBack = onBack) {
         Spacer(Modifier.height(22.dp))
@@ -768,19 +887,33 @@ fun AboutScreen(
         SettingsGroup {
             AboutSecurityRow("AES-256-GCM", "Authenticated encryption for every item and file chunk.")
             RowDivider()
-            AboutSecurityRow("Argon2id", "Memory-hard key derivation with 64 MB, 3 passes, and 4 lanes.")
-            RowDivider()
-            AboutSecurityRow("Per-file keys", "Every file has a unique random key wrapped by the vault key.")
-            RowDivider()
-            AboutSecurityRow("Android Keystore", "Biometric keys are hardware-backed and authentication-bound.")
-            RowDivider()
-            AboutSecurityRow("Encrypted profile", "Even your display name is encrypted inside the vault.")
+            AboutSecurityRow("Argon2id", "Memory-hard key derivation with 64 MB, 3 passes and 4 lanes.")
             RowDivider()
             AboutSecurityRow("No network permission", "The APK cannot create an internet connection.")
         }
+        Spacer(Modifier.height(10.dp))
+        WhyNote(
+            "Every file also gets its own random key wrapped by the vault key. Biometric keys live in the hardware-backed Android Keystore, and even your display name is encrypted inside the vault."
+        )
 
-        SettingsSectionTitle("Support")
+        SettingsSectionTitle("Updates & community")
         SettingsGroup {
+            SettingRow(
+                icon = Icons.Rounded.SystemUpdate,
+                tint = BrandMint,
+                title = "Check for updates",
+                subtitle = "Open the official releases page in your browser.",
+                onClick = onUpdates
+            )
+            RowDivider()
+            SettingRow(
+                icon = Icons.Rounded.Group,
+                tint = BrandViolet,
+                title = "Community & Support",
+                subtitle = "Telegram community, feedback and ways to help.",
+                onClick = onCommunitySupport
+            )
+            RowDivider()
             SettingRow(
                 icon = Icons.Rounded.BugReport,
                 tint = BrandBlue,
@@ -791,11 +924,8 @@ fun AboutScreen(
         }
 
         SettingsSectionTitle("Built with")
-        InfoBanner(
-            icon = Icons.Rounded.Info,
-            tint = BrandBlue,
-            title = "Open, dependable pieces",
-            text = "Kotlin, Jetpack Compose, Material 3, Bouncy Castle Argon2, and the Plus Jakarta Sans typeface under the SIL Open Font License."
+        WhyNote(
+            "Kotlin, Jetpack Compose, Material 3, Bouncy Castle Argon2, and the Plus Jakarta Sans typeface under the SIL Open Font License."
         )
 
         Spacer(Modifier.height(18.dp))

@@ -53,9 +53,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.locker.vault.core.CollectionLocks
+import app.locker.vault.data.EncryptedPdfSource
 import app.locker.vault.data.NormalizedRect
 import app.locker.vault.data.PdfGeometry
 import app.locker.vault.data.PdfRanges
+import app.locker.vault.data.PdfSource
 import app.locker.vault.data.PdfTools
 import app.locker.vault.data.VaultItem
 import app.locker.vault.data.VaultType
@@ -77,7 +79,7 @@ private enum class PdfToolMode { MENU, EXTRACT, MERGE, REDACT }
 @Composable
 fun PdfToolsSheet(
     item: VaultItem,
-    sourceFile: File,
+    pdf: PdfSource,
     totalPages: Int,
     onDismiss: () -> Unit,
     onCreated: (VaultItem) -> Unit
@@ -194,7 +196,7 @@ fun PdfToolsSheet(
                         action = "Compress"
                     ) {
                         save("Compressing…", "${item.title} (small)") { out ->
-                            PdfTools.compress(sourceFile, out)
+                            PdfTools.compress(pdf, out)
                         }
                     }
                     ToolRow(
@@ -223,7 +225,7 @@ fun PdfToolsSheet(
                             enabled = selected.isNotEmpty() && busyLabel == null,
                             onClick = {
                                 save("Extracting…", "${item.title} (pages)") { out ->
-                                    PdfTools.extractPages(sourceFile, selected, out)
+                                    PdfTools.extractPages(pdf, selected, out)
                                 }
                             }
                         ) { Text("Save selection") }
@@ -263,24 +265,16 @@ fun PdfToolsSheet(
                         TextButton(
                             enabled = mergeTargets.isNotEmpty() && busyLabel == null,
                             onClick = {
-                                val extraFiles = mergeTargets.mapNotNull { id ->
-                                    allItems.firstOrNull { it.id == id }
-                                }
+                                val extraIds = mergeTargets.filter { it != item.id }
                                 save("Merging…", "${item.title} (merged)") { out ->
-                                    val files = mutableListOf(item)
-                                    files += extraFiles
-                                    val decrypted = mutableListOf<File>()
-                                    try {
-                                        files.forEach { candidate ->
-                                            val file = if (candidate.id == item.id) sourceFile
-                                            else app.repository.decryptToShareCache(candidate)
-                                            if (file != null) decrypted += file
+                                    if (extraIds.isEmpty()) return@save false
+                                    val sources = buildList {
+                                        add(pdf)
+                                        extraIds.forEach { id ->
+                                            add(EncryptedPdfSource(context, app.repository, id))
                                         }
-                                        if (decrypted.size < 2) return@save false
-                                        PdfTools.merge(decrypted, out)
-                                    } finally {
-                                        decrypted.filter { it != sourceFile }.forEach { it.delete() }
                                     }
+                                    PdfTools.merge(sources, out)
                                 }
                             }
                         ) { Text("Merge") }
@@ -315,7 +309,7 @@ fun PdfToolsSheet(
                         }
                     }
                     RedactionCanvas(
-                        file = sourceFile,
+                        pdf = pdf,
                         pageNumber = redactPage,
                         boxes = redactBoxes,
                         onAdd = { redactBoxes = redactBoxes + it }
@@ -335,7 +329,7 @@ fun PdfToolsSheet(
                             onClick = {
                                 val boxes = redactBoxes
                                 save("Redacting…", "${item.title} (redacted)") { out ->
-                                    PdfTools.redactPage(sourceFile, redactPage, boxes, out)
+                                    PdfTools.redactPage(pdf, redactPage, boxes, out)
                                 }
                             }
                         ) { Text("Apply redaction") }
@@ -397,19 +391,19 @@ private fun ToolRow(
  */
 @Composable
 private fun RedactionCanvas(
-    file: File,
+    pdf: PdfSource,
     pageNumber: Int,
     boxes: List<NormalizedRect>,
     onAdd: (NormalizedRect) -> Unit
 ) {
-    var bitmap by remember(file, pageNumber) { mutableStateOf<Bitmap?>(null) }
+    var bitmap by remember(pdf, pageNumber) { mutableStateOf<Bitmap?>(null) }
     var viewSize by remember { mutableStateOf(Size.Zero) }
     var dragStart by remember { mutableStateOf<Offset?>(null) }
     var dragEnd by remember { mutableStateOf<Offset?>(null) }
 
-    androidx.compose.runtime.LaunchedEffect(file, pageNumber) {
+    androidx.compose.runtime.LaunchedEffect(pdf, pageNumber) {
         bitmap = withContext(Dispatchers.IO) {
-            PdfTools.renderPage(file, pageNumber - 1, widthPx = 1200)
+            PdfTools.renderPage(pdf, pageNumber - 1, widthPx = 1200)
         }
     }
 

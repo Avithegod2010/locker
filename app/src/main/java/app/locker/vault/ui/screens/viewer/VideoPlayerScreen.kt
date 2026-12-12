@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
 import android.media.AudioManager
+import android.os.ParcelFileDescriptor
 import android.provider.Settings
 import android.view.WindowManager
 import androidx.compose.animation.AnimatedContent
@@ -120,6 +121,7 @@ import app.locker.vault.core.CollectionLocks
 import app.locker.vault.core.SessionState
 import app.locker.vault.data.EncryptedMediaDataSource
 import app.locker.vault.data.EncryptedMediaUri
+import app.locker.vault.data.EncryptedProxyFile
 import app.locker.vault.data.MediaExport
 import app.locker.vault.data.Mp4Trimmer
 import app.locker.vault.data.VaultType
@@ -247,7 +249,6 @@ fun VideoPlayerScreen(
     var scrubbing by remember { mutableStateOf(false) }
     var scrubPosition by remember { mutableLongStateOf(0L) }
 
-    var workFile by remember { mutableStateOf<File?>(null) }
     var trimming by remember { mutableStateOf(false) }
     var exportingAudio by remember { mutableStateOf(false) }
     var compressing by remember { mutableStateOf(false) }
@@ -522,7 +523,6 @@ fun VideoPlayerScreen(
                 savePosition(exo)
                 exo.release()
             }
-            workFile?.delete()
             val window = activity?.window
             val params = window?.attributes
             if (window != null && params != null) {
@@ -532,19 +532,28 @@ fun VideoPlayerScreen(
         }
     }
 
-    LaunchedEffect(activeId) {
-        workFile?.delete()
-        workFile = null
-    }
-
-    suspend fun cachedSource(): File? {
-        workFile?.let { if (it.exists() && it.length() > 0) return it }
+    /**
+     * Runs an operation against the video through a seekable encrypted descriptor. Nothing is
+     * decrypted to the cache: the reader and proxy descriptor are closed as soon as [block]
+     * returns, and a vault lock closes the reader underneath the native consumer.
+     */
+    suspend fun <T> withEncryptedSource(block: suspend (ParcelFileDescriptor) -> T): T? {
         val current = item ?: return null
-        val file = withContext(Dispatchers.IO) {
-            runCatching { app.repository.decryptToShareCache(current) }.getOrNull()
+        return withContext(Dispatchers.IO) {
+            val reader = app.repository.openStreamingReader(current) ?: return@withContext null
+            val descriptor = try {
+                EncryptedProxyFile.open(context, reader)
+            } catch (_: Throwable) {
+                runCatching { reader.close() }
+                return@withContext null
+            }
+            try {
+                block(descriptor)
+            } finally {
+                // Closing the proxy descriptor releases the reader, which wipes its file key.
+                runCatching { descriptor.close() }
+            }
         }
-        if (file != null) workFile = file
-        return file
     }
 
     fun seekToNeighbour(delta: Int) {
@@ -583,14 +592,10 @@ fun VideoPlayerScreen(
         showCompress = false
         compressing = true
         app.appScope.launch {
-            val input = cachedSource()
-            if (input == null) {
-                compressing = false
-                toast(context, "Could not read this video")
-                return@launch
-            }
             val output = File(context.cacheDir, "shrink_${System.currentTimeMillis()}.mp4")
-            val ok = runCatching { VideoTranscode.export(input, output, preset) }.getOrDefault(false)
+            val ok = withEncryptedSource { descriptor ->
+                VideoTranscode.export(descriptor, output, preset)
+            } ?: false
             if (!ok || !output.exists() || output.length() == 0L) {
                 output.delete()
                 compressing = false
@@ -618,14 +623,10 @@ fun VideoPlayerScreen(
         if (exportingAudio) return
         exportingAudio = true
         app.appScope.launch {
-            val input = cachedSource()
-            if (input == null) {
-                exportingAudio = false
-                toast(context, "Could not read this video")
-                return@launch
-            }
             val output = File(context.cacheDir, "audio_${System.currentTimeMillis()}.m4a")
-            val ok = runCatching { MediaExport.extractAudio(input, output) }.getOrDefault(false)
+            val ok = withEncryptedSource { descriptor ->
+                MediaExport.extractAudio(descriptor, output)
+            } ?: false
             if (!ok || !output.exists() || output.length() == 0L) {
                 output.delete()
                 exportingAudio = false
@@ -658,14 +659,10 @@ fun VideoPlayerScreen(
         }
         trimming = true
         scope.launch {
-            val input = cachedSource()
-            if (input == null) {
-                trimming = false
-                toast(context, "Could not read this video")
-                return@launch
-            }
             val output = File(context.cacheDir, "trim_${System.currentTimeMillis()}.mp4")
-            val ok = withContext(Dispatchers.IO) { Mp4Trimmer.trim(input, output, startMs, endMs) }
+            val ok = withEncryptedSource { descriptor ->
+                Mp4Trimmer.trim(descriptor, output, startMs, endMs)
+            } ?: false
             if (!ok) {
                 output.delete()
                 trimming = false
@@ -675,11 +672,9 @@ fun VideoPlayerScreen(
             val clipUri = android.net.Uri.fromFile(output)
 
             if (replaceOriginal) {
-                val backup = app.repository.importFile(
-                    uri = android.net.Uri.fromFile(input),
-                    type = current.type,
-                    title = "${current.title} (original)",
-                    collectionIds = current.collectionIds
+                val backup = app.repository.duplicateItem(
+                    current,
+                    "${current.title} (original)"
                 )
                 if (backup.isFailure) {
                     val clip = app.repository.importFile(

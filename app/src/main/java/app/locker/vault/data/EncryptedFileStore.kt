@@ -191,6 +191,82 @@ class EncryptedFileStore(context: Context, dirName: String = "vault") {
     }
 
     /**
+     * Creates a new encrypted copy of an item's blob for [newItemId]. The chunk AAD binds the
+     * item id, so the ciphertext cannot be copied verbatim: each chunk is decrypted in memory
+     * and immediately re-encrypted under the new id with the same file key. No plaintext touches
+     * disk. The reader is registered with the store, so a vault lock aborts the copy. The
+     * thumbnail is not copied because its AAD also binds the old id.
+     */
+    suspend fun duplicate(
+        masterKey: ByteArray,
+        item: VaultItem,
+        newItemId: String
+    ): ImportedFile = withContext(Dispatchers.IO) {
+        val target = encryptedFile(newItemId)
+        val temp = File(target.parentFile, "${target.name}.tmp")
+        val fileKey = unwrapFileKey(masterKey, item)
+            ?: throw IllegalStateException("Could not read the original file key")
+        try {
+            val reader = openReader(masterKey, item)
+                ?: throw IllegalStateException("The original file is missing")
+            reader.use {
+                val (size, hash) = writeEncryptedStream(
+                    input = readerStream(reader),
+                    target = temp,
+                    fileKey = fileKey,
+                    itemId = newItemId,
+                    kind = KIND_FILE
+                )
+                if (!temp.renameTo(target)) {
+                    temp.copyTo(target, overwrite = true)
+                    temp.delete()
+                }
+                val wrapped = Crypto.encrypt(
+                    masterKey,
+                    fileKey,
+                    "locker:filekey:$newItemId".toByteArray()
+                )
+                ImportedFile(
+                    sizeBytes = size,
+                    wrappedFileKey = Crypto.b64encode(wrapped),
+                    hasThumbnail = false,
+                    contentHash = hash,
+                    takenAt = item.takenAt,
+                    width = item.width,
+                    height = item.height,
+                    durationMs = item.durationMs,
+                    details = item.mediaDetails
+                )
+            }
+        } catch (t: Throwable) {
+            temp.delete()
+            target.delete()
+            throw t
+        } finally {
+            Crypto.wipe(fileKey)
+        }
+    }
+
+    /** Sequential view over the random-access reader for the chunked writer. */
+    private fun readerStream(reader: EncryptedFileReader): InputStream =
+        object : InputStream() {
+            private var position = 0L
+
+            override fun read(): Int {
+                val one = ByteArray(1)
+                return if (read(one, 0, 1) == 1) one[0].toInt() and 0xFF else -1
+            }
+
+            override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                if (length == 0) return 0
+                val read = reader.read(position, buffer, offset, length)
+                if (read <= 0) return -1
+                position += read
+                return read
+            }
+        }
+
+    /**
      * Removes GPS coordinates and device-identifying EXIF tags before the bytes are
      * encrypted. The temporary file lives only for the duration of the import.
      */

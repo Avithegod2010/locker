@@ -26,28 +26,38 @@ object PdfTools {
     const val COMPRESS_RENDER_WIDTH = 900
     private const val MAX_PAGES = 500
 
-    fun pageCount(file: File): Int = withRenderer(file) { it.pageCount } ?: 0
+    fun pageCount(pdf: PdfSource): Int = withRenderer(pdf) { it.pageCount } ?: 0
+
+    fun pageCount(file: File): Int = pageCount(FilePdfSource(file))
 
     /** Renders one page at [widthPx], painting [boxes] solid black before returning it. */
+    fun renderPage(
+        pdf: PdfSource,
+        pageIndex: Int,
+        widthPx: Int = DEFAULT_RENDER_WIDTH,
+        boxes: List<NormalizedRect> = emptyList(),
+        forPrint: Boolean = false
+    ): Bitmap? = withRenderer(pdf) { renderer ->
+        if (pageIndex !in 0 until renderer.pageCount) return@withRenderer null
+        renderPage(renderer, pageIndex, widthPx, boxes, forPrint)
+    }
+
     fun renderPage(
         file: File,
         pageIndex: Int,
         widthPx: Int = DEFAULT_RENDER_WIDTH,
         boxes: List<NormalizedRect> = emptyList(),
         forPrint: Boolean = false
-    ): Bitmap? = withRenderer(file) { renderer ->
-        if (pageIndex !in 0 until renderer.pageCount) return@withRenderer null
-        renderPage(renderer, pageIndex, widthPx, boxes, forPrint)
-    }
+    ): Bitmap? = renderPage(FilePdfSource(file), pageIndex, widthPx, boxes, forPrint)
 
     suspend fun extractPages(
-        source: File,
+        pdf: PdfSource,
         pages: List<Int>,
         output: File,
         widthPx: Int = DEFAULT_RENDER_WIDTH
     ): Boolean = withContext(Dispatchers.IO) {
         if (pages.isEmpty()) return@withContext false
-        withRenderer(source) { renderer ->
+        withRenderer(pdf) { renderer ->
             val count = renderer.pageCount
             val selected = pages.filter { it in 1..count }.distinct().sorted()
             if (selected.isEmpty()) return@withRenderer false
@@ -59,21 +69,28 @@ object PdfTools {
         } ?: false
     }
 
+    suspend fun extractPages(
+        source: File,
+        pages: List<Int>,
+        output: File,
+        widthPx: Int = DEFAULT_RENDER_WIDTH
+    ): Boolean = extractPages(FilePdfSource(source), pages, output, widthPx)
+
     suspend fun merge(
-        sources: List<File>,
+        sources: List<PdfSource>,
         output: File,
         widthPx: Int = DEFAULT_RENDER_WIDTH
     ): Boolean = withContext(Dispatchers.IO) {
         if (sources.isEmpty()) return@withContext false
-        val parts = sources.filter { pageCount(it) > 0 }
-        if (parts.size < 1) return@withContext false
-        // Open one renderer at a time: a merged document can be large and the host is small.
-        val total = parts.sumOf { pageCount(it) }
+        // Count every part once: each count reopens the (possibly encrypted) source.
+        val parts = sources.map { it to pageCount(it) }.filter { it.second > 0 }
+        if (parts.isEmpty()) return@withContext false
+        val total = parts.sumOf { it.second }
         if (total == 0 || total > MAX_PAGES) return@withContext false
+        // Open one renderer at a time: a merged document can be large and the host is small.
         buildPdf(output, total) { overall ->
             var remaining = overall
-            for (part in parts) {
-                val count = pageCount(part)
+            for ((part, count) in parts) {
                 if (remaining < count) {
                     return@buildPdf withRenderer(part) { renderer ->
                         renderPage(renderer, remaining, widthPx)
@@ -85,31 +102,47 @@ object PdfTools {
         }
     }
 
+    /**
+     * Convenience for callers that already hold plaintext files. Prefer [merge] with encrypted
+     * sources so the vault is never decrypted into the cache.
+     */
+    suspend fun mergeFiles(
+        files: List<File>,
+        output: File,
+        widthPx: Int = DEFAULT_RENDER_WIDTH
+    ): Boolean = merge(files.map { FilePdfSource(it) }, output, widthPx)
+
     suspend fun compress(
-        source: File,
+        pdf: PdfSource,
         output: File,
         widthPx: Int = COMPRESS_RENDER_WIDTH
     ): Boolean = withContext(Dispatchers.IO) {
-        withRenderer(source) { renderer ->
+        withRenderer(pdf) { renderer ->
             val count = renderer.pageCount.coerceAtMost(MAX_PAGES)
             if (count == 0) return@withRenderer false
             buildPdf(output, count) { index -> renderPage(renderer, index, widthPx) }
         } ?: false
     }
 
+    suspend fun compress(
+        source: File,
+        output: File,
+        widthPx: Int = COMPRESS_RENDER_WIDTH
+    ): Boolean = compress(FilePdfSource(source), output, widthPx)
+
     /**
      * Burns [boxes] into one page and rebuilds the whole document. Every page is re-rendered, so
      * the redacted text is not recoverable from the output file.
      */
     suspend fun redactPage(
-        source: File,
+        pdf: PdfSource,
         pageNumber: Int,
         boxes: List<NormalizedRect>,
         output: File,
         widthPx: Int = DEFAULT_RENDER_WIDTH
     ): Boolean = withContext(Dispatchers.IO) {
         if (boxes.isEmpty()) return@withContext false
-        withRenderer(source) { renderer ->
+        withRenderer(pdf) { renderer ->
             val count = renderer.pageCount.coerceAtMost(MAX_PAGES)
             val target = pageNumber - 1
             if (target !in 0 until count) return@withRenderer false
@@ -122,6 +155,14 @@ object PdfTools {
             }
         } ?: false
     }
+
+    suspend fun redactPage(
+        source: File,
+        pageNumber: Int,
+        boxes: List<NormalizedRect>,
+        output: File,
+        widthPx: Int = DEFAULT_RENDER_WIDTH
+    ): Boolean = redactPage(FilePdfSource(source), pageNumber, boxes, output, widthPx)
 
     private fun renderPage(
         renderer: PdfRenderer,
@@ -201,16 +242,18 @@ object PdfTools {
         }
     }
 
-    private inline fun <T> withRenderer(file: File, block: (PdfRenderer) -> T): T? {
-        val descriptor = runCatching {
-            ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-        }.getOrNull() ?: return null
+    /**
+     * Opens one descriptor, hands it to [PdfRenderer] (which owns and closes it) and maps any
+     * failure - a locked vault, a corrupt chunk, a protected document - to null. The descriptor
+     * is closed again defensively when the renderer constructor itself fails.
+     */
+    private inline fun <T> withRenderer(pdf: PdfSource, block: (PdfRenderer) -> T): T? {
+        val descriptor = runCatching { pdf.open() }.getOrNull() ?: return null
         return try {
             PdfRenderer(descriptor).use { block(it) }
         } catch (_: Throwable) {
-            null
-        } finally {
             runCatching { descriptor.close() }
+            null
         }
     }
 }

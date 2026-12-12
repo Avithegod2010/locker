@@ -341,6 +341,47 @@ class VaultRepository(
         }
     }
 
+    /**
+     * Creates a vault copy of an existing file-backed item without decrypting it. Used by the
+     * video trimmer's "replace original" flow so keeping a backup never needs a plaintext file.
+     */
+    suspend fun duplicateItem(item: VaultItem, title: String): Result<VaultItem> = runCatching {
+        withContext(Dispatchers.IO) {
+            val key = session.requireMasterKey()
+            try {
+                val id = UUID.randomUUID().toString()
+                val copied = files.duplicate(key, item, id)
+                val now = System.currentTimeMillis()
+                val copy = item.copy(
+                    id = id,
+                    title = title.trim().ifBlank { "${item.title} (copy)" },
+                    wrappedFileKey = copied.wrappedFileKey,
+                    hasThumbnail = copied.hasThumbnail,
+                    favorite = false,
+                    archivedAt = null,
+                    deletedAt = null,
+                    expiresAt = 0L,
+                    passwordHistory = emptyList(),
+                    history = emptyList(),
+                    createdAt = now,
+                    updatedAt = now
+                )
+                try {
+                    writeMutex.withLock {
+                        upsertItemLocked(key, copy)
+                        reload(key)
+                    }
+                    copy
+                } catch (t: Throwable) {
+                    files.deleteItemFiles(id)
+                    throw t
+                }
+            } finally {
+                Crypto.wipe(key)
+            }
+        }
+    }
+
     suspend fun toggleFavorite(item: VaultItem): Result<Unit> = runCatching {
         withContext(Dispatchers.IO) {
             val key = session.requireMasterKey()

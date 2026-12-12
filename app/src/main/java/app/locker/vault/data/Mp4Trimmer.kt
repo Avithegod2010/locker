@@ -5,6 +5,7 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.media.MediaMuxer
+import android.os.ParcelFileDescriptor
 import java.io.File
 import java.nio.ByteBuffer
 
@@ -12,15 +13,24 @@ import java.nio.ByteBuffer
  * Lossless MP4 clipping using the platform extractor and muxer. The clip is remuxed without
  * re-encoding, so it is fast and does not degrade quality. Timestamps are preserved, which
  * means the resulting clip starts at its original presentation time; players handle this.
+ *
+ * The input is read through a seekable descriptor, so the player can hand over the encrypted
+ * proxy descriptor and no plaintext copy of the video has to exist on disk. The output is new
+ * content and is imported into the vault by the caller, then deleted.
  */
 object Mp4Trimmer {
-    fun trim(input: File, output: File, startMs: Long, endMs: Long): Boolean {
+    fun trim(
+        input: ParcelFileDescriptor,
+        output: File,
+        startMs: Long,
+        endMs: Long
+    ): Boolean {
         if (endMs <= startMs + 250L) return false
         val extractor = MediaExtractor()
         var muxer: MediaMuxer? = null
         var started = false
         return try {
-            extractor.setDataSource(input.absolutePath)
+            extractor.setDataSource(input.fileDescriptor)
             var videoTrack = -1
             var audioTrack = -1
             for (index in 0 until extractor.trackCount) {
@@ -75,10 +85,17 @@ object Mp4Trimmer {
         }
     }
 
-    private fun videoRotation(file: File): Int = runCatching {
+    /** Convenience for a plaintext source; the caller keeps ownership of the file. */
+    fun trim(input: File, output: File, startMs: Long, endMs: Long): Boolean = runCatching {
+        ParcelFileDescriptor.open(input, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
+            trim(descriptor, output, startMs, endMs)
+        }
+    }.getOrDefault(false)
+
+    private fun videoRotation(input: ParcelFileDescriptor): Int = runCatching {
         val retriever = MediaMetadataRetriever()
         try {
-            retriever.setDataSource(file.absolutePath)
+            retriever.setDataSource(input.fileDescriptor)
             retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)
                 ?.toIntOrNull() ?: 0
         } finally {

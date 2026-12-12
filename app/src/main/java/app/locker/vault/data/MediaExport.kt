@@ -4,6 +4,7 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
+import android.os.ParcelFileDescriptor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -36,11 +37,11 @@ object MediaExport {
      * Copies the first audio track of [input] into [output] without re-encoding. Returns false
      * when the file has no audio track or the muxer rejects the stream.
      */
-    suspend fun extractAudio(input: File, output: File): Boolean = withContext(Dispatchers.IO) {
+    suspend fun extractAudio(input: ParcelFileDescriptor, output: File): Boolean = withContext(Dispatchers.IO) {
         val extractor = MediaExtractor()
         var muxer: MediaMuxer? = null
         try {
-            extractor.setDataSource(input.absolutePath)
+            extractor.setDataSource(input.fileDescriptor)
             val audioTrack = (0 until extractor.trackCount).firstOrNull { index ->
                 extractor.getTrackFormat(index).getString(MediaFormat.KEY_MIME)
                     ?.startsWith("audio/") == true
@@ -84,6 +85,13 @@ object MediaExport {
             runCatching { extractor.release() }
         }
     }
+
+    /** Convenience for a plaintext source; the caller keeps ownership of the file. */
+    suspend fun extractAudio(input: File, output: File): Boolean = runCatching {
+        ParcelFileDescriptor.open(input, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
+            extractAudio(descriptor, output)
+        }
+    }.getOrDefault(false)
 
     private fun MediaFormat.getIntegerOrDefault(key: String, fallback: Int): Int =
         if (containsKey(key)) getInteger(key) else fallback

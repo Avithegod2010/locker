@@ -5,6 +5,7 @@ import android.media.MediaCodecInfo
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
+import android.os.ParcelFileDescriptor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -63,30 +64,40 @@ object VideoTranscode {
         return "$base ($presetId).mp4"
     }
 
-    suspend fun export(input: File, output: File, preset: Preset): Boolean =
-        withContext(Dispatchers.IO) {
-            val videoOnly = File(output.parentFile, "${output.nameWithoutExtension}.video.mp4")
-            try {
-                if (!transcodeVideo(input, videoOnly, preset)) return@withContext false
-                if (!remuxWithOriginalAudio(input, videoOnly, output)) return@withContext false
-                output.exists() && output.length() > 0
-            } catch (_: Throwable) {
-                output.delete()
-                false
-            } finally {
-                videoOnly.delete()
-            }
+    suspend fun export(
+        input: ParcelFileDescriptor,
+        output: File,
+        preset: Preset
+    ): Boolean = withContext(Dispatchers.IO) {
+        val videoOnly = File(output.parentFile, "${output.nameWithoutExtension}.video.mp4")
+        try {
+            if (!transcodeVideo(input, videoOnly, preset)) return@withContext false
+            if (!remuxWithOriginalAudio(input, videoOnly, output)) return@withContext false
+            output.exists() && output.length() > 0
+        } catch (_: Throwable) {
+            output.delete()
+            false
+        } finally {
+            videoOnly.delete()
         }
+    }
+
+    /** Convenience for a plaintext source; the caller keeps ownership of the file. */
+    suspend fun export(input: File, output: File, preset: Preset): Boolean = runCatching {
+        ParcelFileDescriptor.open(input, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
+            export(descriptor, output, preset)
+        }
+    }.getOrDefault(false)
 
     // --- step 1: video only, decoded to the encoder's surface ------------------------------
 
-    private fun transcodeVideo(input: File, output: File, preset: Preset): Boolean {
+    private fun transcodeVideo(input: ParcelFileDescriptor, output: File, preset: Preset): Boolean {
         val extractor = MediaExtractor()
         var decoder: MediaCodec? = null
         var encoder: MediaCodec? = null
         var muxer: MediaMuxer? = null
         try {
-            extractor.setDataSource(input.absolutePath)
+            extractor.setDataSource(input.fileDescriptor)
             val track = (0 until extractor.trackCount).firstOrNull {
                 extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true
             } ?: return false
@@ -222,13 +233,20 @@ object VideoTranscode {
 
     // --- step 2: keep the original audio, swap in the new video track -----------------------
 
-    private fun remuxWithOriginalAudio(original: File, videoOnly: File, output: File): Boolean {
+    private fun remuxWithOriginalAudio(
+        original: ParcelFileDescriptor,
+        videoOnly: File,
+        output: File
+    ): Boolean {
         val videoExtractor = MediaExtractor()
         val audioExtractor = MediaExtractor()
+        var audioInput: ParcelFileDescriptor? = null
         var muxer: MediaMuxer? = null
         try {
+            // The second pass needs its own handle on the same encrypted source.
+            audioInput = original.dup()
             videoExtractor.setDataSource(videoOnly.absolutePath)
-            audioExtractor.setDataSource(original.absolutePath)
+            audioExtractor.setDataSource(audioInput.fileDescriptor)
 
             val videoTrack = (0 until videoExtractor.trackCount).firstOrNull {
                 videoExtractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)
@@ -279,6 +297,7 @@ object VideoTranscode {
             runCatching { muxer?.release() }
             runCatching { videoExtractor.release() }
             runCatching { audioExtractor.release() }
+            runCatching { audioInput?.close() }
         }
     }
 
@@ -312,10 +331,10 @@ object VideoTranscode {
         return true
     }
 
-    private fun readRotation(file: File): Int? = runCatching {
+    private fun readRotation(input: ParcelFileDescriptor): Int? = runCatching {
         val retriever = android.media.MediaMetadataRetriever()
         try {
-            retriever.setDataSource(file.absolutePath)
+            retriever.setDataSource(input.fileDescriptor)
             retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)
                 ?.toIntOrNull()
         } finally {

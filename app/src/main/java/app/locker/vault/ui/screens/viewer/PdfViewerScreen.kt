@@ -48,6 +48,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.locker.vault.core.Ocr
+import app.locker.vault.data.EncryptedPdfSource
 import app.locker.vault.data.EncryptedProxyFile
 import app.locker.vault.data.PdfTextIndex
 import app.locker.vault.ui.LocalAppContainer
@@ -56,7 +57,6 @@ import app.locker.vault.ui.components.EmptyState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 
 @Composable
 fun PdfViewerScreen(itemId: String, onBack: () -> Unit) {
@@ -66,9 +66,11 @@ fun PdfViewerScreen(itemId: String, onBack: () -> Unit) {
     var pages by remember { mutableStateOf<List<Bitmap>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var totalPages by remember { mutableStateOf(0) }
-    var tempFile by remember { mutableStateOf<File?>(null) }
-    var preparingTools by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    // Every tool call opens its own encrypted reader; nothing is decrypted to the cache.
+    val pdfSource = remember(item?.id) {
+        item?.let { EncryptedPdfSource(context, app.repository, it.id) }
+    }
     val scope = rememberCoroutineScope()
     var indexing by remember { mutableStateOf(false) }
     var searchable by remember(itemId, item?.ocrText) {
@@ -127,31 +129,7 @@ fun PdfViewerScreen(itemId: String, onBack: () -> Unit) {
 
     DisposableEffect(Unit) {
         onDispose {
-            tempFile?.delete()
             pages?.forEach { it.recycle() }
-        }
-    }
-
-    fun openTools() {
-        val current = item ?: return
-        if (preparingTools) return
-        preparingTools = true
-        scope.launch {
-            // PDF surgery needs a real file; decrypt only when the user explicitly asks for it.
-            val file = withContext(Dispatchers.IO) {
-                runCatching { app.repository.decryptToShareCache(current) }.getOrNull()
-            }
-            preparingTools = false
-            if (file == null) {
-                android.widget.Toast.makeText(
-                    context,
-                    "Could not prepare this PDF for editing",
-                    android.widget.Toast.LENGTH_SHORT
-                ).show()
-            } else {
-                tempFile = file
-                showTools = true
-            }
         }
     }
 
@@ -201,23 +179,13 @@ fun PdfViewerScreen(itemId: String, onBack: () -> Unit) {
             title = item?.title ?: "PDF",
             onBack = onBack,
             actions = {
-                val current = item
-                if (current != null) {
-                    if (preparingTools) {
-                        CircularProgressIndicator(
-                            strokeWidth = 2.dp,
-                            modifier = Modifier
-                                .padding(12.dp)
-                                .size(20.dp)
+                if (item != null && pdfSource != null) {
+                    IconButton(onClick = { showTools = true }) {
+                        Icon(
+                            Icons.Rounded.Build,
+                            contentDescription = "PDF tools",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                    } else {
-                        IconButton(onClick = { openTools() }) {
-                            Icon(
-                                Icons.Rounded.Build,
-                                contentDescription = "PDF tools",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
                     }
                 }
             }
@@ -288,11 +256,11 @@ fun PdfViewerScreen(itemId: String, onBack: () -> Unit) {
     }
 
     val toolItem = item
-    val toolSource = tempFile
+    val toolSource = pdfSource
     if (showTools && toolItem != null && toolSource != null) {
         PdfToolsSheet(
             item = toolItem,
-            sourceFile = toolSource,
+            pdf = toolSource,
             totalPages = totalPages.coerceAtLeast(1),
             onDismiss = { showTools = false },
             onCreated = { showTools = false }

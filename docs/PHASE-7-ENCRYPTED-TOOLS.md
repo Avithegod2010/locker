@@ -1,8 +1,8 @@
 # Phase 7 — encrypted tool inputs
 
-Status: implemented and committed (`e0b03b3`). Cloud **compile and unit tests passed**; the
-artifact upload was blocked by GitHub's Actions artifact-storage quota, so no APK was downloaded
-or installed and no device check has run. No dependency, version bump, push, tag or release.
+Status: implemented, committed (`e0b03b3`) and device-checked for the PDF path. Private-builder
+uploads are blocked by the account's Actions artifact-storage quota, so the signed APK was built
+through the public repository's non-publishing `Release APK` workflow and installed normally. No dependency, version bump, push, tag or release.
 
 Baseline: 1.15.0 / versionCode 18. Branch at the time of writing: `ci/fix-release-cert`.
 
@@ -82,15 +82,16 @@ Device verification is required for the native consumers, because `MediaExtracto
 | --- | --- | --- |
 | Main sources compile (incl. duplicate fix) | PASS | run `49026421375`, `GRADLE_OK: true` |
 | Unit test suite compiles and passes | PASS | run `49026421375`, `:app:testDebugUnitTest` BUILD SUCCESSFUL |
-| Release APK uploaded / installed | BLOCKED | `Failed to CreateArtifact: Artifact storage quota has been hit` |
-| PDF renders from the encrypted blob | UNTESTED | needs the APK |
-| PDF compress / extract / redact / merge | UNTESTED | needs the APK |
-| No `cache/share` file appears during a PDF tool run | UNTESTED | needs the APK |
-| Video trim reads the encrypted item | UNTESTED | needs the APK |
-| Audio export reads the encrypted item | UNTESTED | needs the APK |
-| Video compress reads the encrypted item | UNTESTED | needs the APK |
-| Trim "replace original" backup is readable | UNTESTED | needs the APK |
-| Lock mid-tool fails cleanly (no crash, no output) | UNTESTED | needs the APK |
+| Signed APK built by the public fallback | PASS | run `49031485429`, 59.2 MB, cert `96fb…0867`, 1.15.0 / 18 |
+| Installed on SM-S942B | PASS | `adb install -r`, versionName 1.15.0 |
+| PDF renders from the encrypted blob | PASS | opened `Scan_20261207_184409`, pages 1–2 rendered |
+| PDF compress | PASS | 32.0 MB → 4.1 MB new item, no decrypt step |
+| PDF merge | PASS | 4.1 MB + 10.4 MB → 9.8 MB new item |
+| PDF extract / redact | UNTESTED | not run in this pass |
+| No `cache/share` file during a PDF tool run | UNTESTED | release APK is not debuggable, so the cache could not be inspected; the decrypt call is gone in code |
+| Video trim / compress / audio export | UNTESTED | the test vault has no video; importing a generated 4 s MP4 produced no item (not proven related to this change) |
+| Trim "replace original" backup | UNTESTED | depends on trim |
+| Lock mid-tool fails cleanly | UNTESTED | not run |
 
 ## Build blocker
 
@@ -104,7 +105,19 @@ fix; `GRADLE_OK: true`, same upload failure.
 `req-20261212-210656-ea728f` / run `49026421375` ran `:app:testDebugUnitTest`; BUILD SUCCESSFUL,
 same upload failure. The test suite therefore passes even though the report artifact was lost.
 
-Next attempt: wait for the 6–12 hour recalculation, then rebuild with `--retention 1`.
+**Public fallback (worked):** run `49031485429`, `.github/workflows/release.yml` dispatched on
+`feat/phase7-encrypted-tools`. It built, verified and uploaded the signed APK and kept the
+`Publish GitHub release` step skipped because this was not a tag. No release or tag was created.
+Public-repository artifact upload is not blocked by the account quota that blocks the private
+builder.
+
+**RC gate is stale:** `release-candidate.yml` failed at `Verify offline permission set` because
+`AndroidManifest.xml` intentionally declares `INTERNET` and `ACCESS_NETWORK_STATE` for the optional
+update check. That is true on the 1.15.0 baseline and is not caused by Phase 7; the candidate
+workflow needs that check relaxed if it is meant to be usable.
+
+Private-builder next attempt: wait for the 6–12 hour recalculation, then rebuild with
+`--retention 1`.
 
 The account held **2.36 GB** of Actions artifacts on 2026-12-13 against a 500 MB free limit:
 TV-Tools 1.30 GB, chat-launcher 520 MB, app-lister 187 MB, photogrambot 99 MB, locker 73 MB.

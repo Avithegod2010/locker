@@ -1,8 +1,8 @@
 # Phase 7 — encrypted tool inputs
 
-Status: implemented on the working tree. Cloud **compilation passed**, but the artifact upload was
-blocked by GitHub's Actions artifact-storage quota, so no APK was downloaded or installed and no
-device check has run. No dependency, version bump, push, tag or release.
+Status: implemented and committed (`e0b03b3`). Cloud **compile and unit tests passed**; the
+artifact upload was blocked by GitHub's Actions artifact-storage quota, so no APK was downloaded
+or installed and no device check has run. No dependency, version bump, push, tag or release.
 
 Baseline: 1.15.0 / versionCode 18. Branch at the time of writing: `ci/fix-release-cert`.
 
@@ -80,9 +80,9 @@ Device verification is required for the native consumers, because `MediaExtracto
 
 | Check | Result | Evidence |
 | --- | --- | --- |
-| Main sources compile | PASS | cloud run `49020198957`, `GRADLE_OK: true` |
+| Main sources compile (incl. duplicate fix) | PASS | run `49026421375`, `GRADLE_OK: true` |
+| Unit test suite compiles and passes | PASS | run `49026421375`, `:app:testDebugUnitTest` BUILD SUCCESSFUL |
 | Release APK uploaded / installed | BLOCKED | `Failed to CreateArtifact: Artifact storage quota has been hit` |
-| Unit test suite compiles and passes | NOT RUN | artifact quota; test sources are not compiled by `assembleRelease` |
 | PDF renders from the encrypted blob | UNTESTED | needs the APK |
 | PDF compress / extract / redact / merge | UNTESTED | needs the APK |
 | No `cache/share` file appears during a PDF tool run | UNTESTED | needs the APK |
@@ -92,17 +92,24 @@ Device verification is required for the native consumers, because `MediaExtracto
 | Trim "replace original" backup is readable | UNTESTED | needs the APK |
 | Lock mid-tool fails cleanly (no crash, no output) | UNTESTED | needs the APK |
 
-The last edit to `EncryptedFileStore.duplicate` (chunk re-encryption) was made **after** the
-snapshot was taken, so that one function is not covered by the passing compile. Compile the next
-build before trusting the trim-replace backup.
-
 ## Build blocker
 
 `req-20261212-200547-f05852` / run `49020198957`: Gradle finished (`GRADLE_OK: true`) and the
 workflow verified one artifact, then `actions/upload-artifact` failed with
-`Artifact storage quota has been hit`. The build working tree already includes the phase 7
-changes; only the duplicate fix postdates it. GitHub recalculates artifact usage every 6–12 hours.
-Next attempt: wait for the recalculation, then rebuild with `--retention 1` to use less storage.
+`Artifact storage quota has been hit`.
+
+`req-20261212-205938-58b183` / run `49025663486` repeated the release build with the duplicate
+fix; `GRADLE_OK: true`, same upload failure.
+
+`req-20261212-210656-ea728f` / run `49026421375` ran `:app:testDebugUnitTest`; BUILD SUCCESSFUL,
+same upload failure. The test suite therefore passes even though the report artifact was lost.
+
+Next attempt: wait for the 6–12 hour recalculation, then rebuild with `--retention 1`.
+
+The account held **2.36 GB** of Actions artifacts on 2026-12-13 against a 500 MB free limit:
+TV-Tools 1.30 GB, chat-launcher 520 MB, app-lister 187 MB, photogrambot 99 MB, locker 73 MB.
+Artifacts must be deleted (or expire) before any upload can succeed; waiting alone does not free
+live artifacts. Builds should use `--retention 1` from now on.
 
 ## Known limits
 

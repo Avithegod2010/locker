@@ -4,6 +4,7 @@ import app.locker.vault.data.EncryptedFileStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -22,12 +23,16 @@ enum class SessionState {
     UNLOCKED
 }
 
+enum class QuietUnlockResult { Accepted, Rejected, Invalidated }
+
 sealed interface UnlockResult {
     data object Success : UnlockResult
     data object DuressUnlocked : UnlockResult
     data object HiddenUnlocked : UnlockResult
     data object WrongCredentials : UnlockResult
     data object InvalidRecoveryKey : UnlockResult
+    /** The password was verified but a lock invalidated the attempt; not a wrong guess. */
+    data object LockedDuringUnlock : UnlockResult
     data class Failure(val message: String) : UnlockResult
 }
 
@@ -141,7 +146,7 @@ class SessionManager(
                 Crypto.wipe(unwrapped)
                 failedAttempts = 0
                 preferences.setFailedAttempts(0, failureScope)
-                return@withContext UnlockResult.Failure("Vault locked during unlock")
+                return@withContext UnlockResult.LockedDuringUnlock
             }
             rememberPasswordForBackup(password)
             completeUnlock(unwrapped, viaRecovery = false)
@@ -158,34 +163,36 @@ class SessionManager(
      * counted, so a decoy or hidden lock screen cannot be turned into an unlimited oracle
      * against the real vault. The one caller that must not count immediately (the decoy screen,
      * where the same guess is also offered to the decoy vault) passes `countFailure = false` and
-     * calls [registerQuietFailure] once the guess has been rejected everywhere.
+     * calls [registerQuietFailure] once the guess has been rejected everywhere. A correct
+     * password invalidated by a concurrent lock is reported as [QuietUnlockResult.Invalidated],
+     * not as a rejection, so it must not spend an attempt.
      */
     suspend fun tryUnlockQuiet(
         password: CharArray,
         countFailure: Boolean = true
-    ): Boolean = withContext(Dispatchers.Default) {
+    ): QuietUnlockResult = withContext(Dispatchers.Default) {
         val epoch = lockEpoch
-        val unlocked = try {
+        val outcome = try {
             val unwrapped = keyMaterialStore.unwrapWithPassword(password)
             when {
-                unwrapped == null -> false
+                unwrapped == null -> QuietUnlockResult.Rejected
                 lockEpoch != epoch -> {
                     Crypto.wipe(unwrapped)
-                    false
+                    QuietUnlockResult.Invalidated
                 }
                 else -> {
                     rememberPasswordForBackup(password)
                     completeUnlock(unwrapped, viaRecovery = false)
-                    true
+                    QuietUnlockResult.Accepted
                 }
             }
         } catch (_: Throwable) {
-            false
+            QuietUnlockResult.Rejected
         } finally {
             password.fill('\u0000')
         }
-        if (!unlocked && countFailure) applyFailurePolicy(bumpAttempt())
-        unlocked
+        if (outcome == QuietUnlockResult.Rejected && countFailure) applyFailurePolicy(bumpAttempt())
+        outcome
     }
 
     /**
@@ -223,7 +230,7 @@ class SessionManager(
                 ?: return@withContext UnlockResult.InvalidRecoveryKey
             if (lockEpoch != epoch) {
                 Crypto.wipe(unwrapped)
-                return@withContext UnlockResult.Failure("Vault locked during unlock")
+                return@withContext UnlockResult.LockedDuringUnlock
             }
             preferences.setRecoveryUsed(true)
             completeUnlock(unwrapped, viaRecovery = true)
@@ -589,9 +596,18 @@ class SessionManager(
      * that was refused by every space, so the real vault still reaches erase-after-N-attempts.
      * Callers that pass `countFailure = false` to [tryUnlockQuiet] must call this themselves.
      */
-    suspend fun registerQuietFailure() {
+    suspend fun registerQuietFailure(onCommit: () -> Unit = {}) {
         withContext(Dispatchers.Default) {
-            applyFailurePolicy(bumpAttempt())
+            val attempt = attemptLock.withLock {
+                // Consume the deferred marker and commit the increment in one non-suspending
+                // section. A kill afterwards cannot leave a marker that would charge again.
+                onCommit()
+                val next = failedAttempts + 1
+                failedAttempts = next
+                preferences.setFailedAttempts(next, failureScope)
+                next
+            }
+            applyFailurePolicy(attempt)
         }
     }
 
@@ -614,7 +630,12 @@ class SessionManager(
     private suspend fun applyFailurePolicy(attempt: Int): Int {
         val threshold = preferences.settings.value.wipeAfterAttempts
         if (threshold > 0 && attempt >= threshold) {
-            onWipeRequired?.invoke()
+            val wipe = onWipeRequired
+            if (wipe != null) {
+                // The collection gate and lock screen own the calling coroutine. Erasure
+                // must finish even if that screen leaves composition mid-wipe.
+                withContext(NonCancellable) { wipe() }
+            }
             return threshold
         }
         // Gentle progressive backoff; the committed counter is the real defense.

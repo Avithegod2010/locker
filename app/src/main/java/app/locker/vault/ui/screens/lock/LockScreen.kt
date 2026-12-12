@@ -154,6 +154,10 @@ fun LockScreen() {
                     loading = false
                     shakeError(result.message)
                 }
+                UnlockResult.LockedDuringUnlock -> {
+                    loading = false
+                    shakeError("Vault locked during unlock. Try again.")
+                }
             }
         }
     }
@@ -526,6 +530,10 @@ fun LockScreen() {
                                 is UnlockResult.HiddenUnlocked -> {
                                     recoveryLoading = false
                                     recoveryOpen = false
+                                }
+                                UnlockResult.LockedDuringUnlock -> {
+                                    recoveryLoading = false
+                                    recoveryError = "Vault locked during unlock. Try again."
                                 }
                             }
                         }

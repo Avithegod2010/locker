@@ -20,6 +20,7 @@ import app.locker.vault.core.CrashReporter
 import app.locker.vault.core.DisguiseManager
 import app.locker.vault.core.KeyMaterialStore
 import app.locker.vault.core.PlaybackMemory
+import app.locker.vault.core.QuietUnlockResult
 import app.locker.vault.core.SecureClipboard
 import app.locker.vault.core.SessionManager
 import app.locker.vault.core.SessionState
@@ -202,6 +203,13 @@ class AppContainer(context: Context) {
 
     init {
         mainSpace.session.onWipeRequired = { wipeVault() }
+        // A quiet main attempt still pending here was interrupted before any space accepted
+        // it. Commit it before the UI reads the vault so a force-stop cannot bypass erase-N.
+        appScope.launch(Dispatchers.IO) {
+            if (preferences.pendingMainAttempt()) {
+                mainSpace.session.registerQuietFailure { preferences.setPendingMainAttempt(false) }
+            }
+        }
     }
 
     private fun createSpace(
@@ -244,7 +252,7 @@ class AppContainer(context: Context) {
     private fun ensureDecoySpace(): VaultSpace =
         decoySpace ?: createSpace(
             DECOY_ID,
-            "locker_key_material_decoy",
+            DECOY_KEY_PREFS,
             "vault_decoy.db",
             "vault_decoy"
         ).also { decoySpace = it }
@@ -252,7 +260,7 @@ class AppContainer(context: Context) {
     private fun ensureHiddenSpace(): VaultSpace =
         hiddenSpace ?: createSpace(
             HIDDEN_ID,
-            "locker_key_material_hidden",
+            HIDDEN_KEY_PREFS,
             "vault_hidden.db",
             "vault_hidden"
         ).apply {
@@ -312,38 +320,70 @@ class AppContainer(context: Context) {
 
             if (isDecoyActive) {
                 // The real password still opens the real vault from the decoy lock screen.
-                // The attempt counts only once the decoy has refused it too: normal use of the
-                // decoy never burns real-vault attempts, but guessing through this screen is no
-                // longer an uncounted oracle against the real vault.
-                if (main.session.tryUnlockQuiet(password.copyOf(), countFailure = false)) {
-                    switchTo(main)
-                    password.fill('\u0000')
-                    return@withContext UnlockResult.Success
+                // Persist the attempt before testing it so a kill during the handoff cannot
+                // erase the rejection; a space that accepts it clears the flag without charge.
+                preferences.setPendingMainAttempt(true)
+                when (main.session.tryUnlockQuiet(password.copyOf(), countFailure = false)) {
+                    QuietUnlockResult.Accepted -> {
+                        preferences.setPendingMainAttempt(false)
+                        switchTo(main)
+                        password.fill('\u0000')
+                        return@withContext UnlockResult.Success
+                    }
+                    QuietUnlockResult.Invalidated -> {
+                        preferences.setPendingMainAttempt(false)
+                        password.fill('\u0000')
+                        return@withContext UnlockResult.LockedDuringUnlock
+                    }
+                    QuietUnlockResult.Rejected -> Unit
                 }
                 val decoyAttempt = decoy?.session?.unlockWithPassword(password.copyOf())
                 password.fill('\u0000')
-                if (decoyAttempt !is UnlockResult.Success) {
-                    main.session.registerQuietFailure()
+                // Only a real rejection spends a main attempt. An invalidated unlock is not
+                // a wrong guess and must not authorise the destructive main policy.
+                if (decoyAttempt !is UnlockResult.Success &&
+                    decoyAttempt !is UnlockResult.LockedDuringUnlock
+                ) {
+                    // The marker is consumed inside the lock, before the counter commits.
+                    main.session.registerQuietFailure { preferences.setPendingMainAttempt(false) }
+                } else {
+                    preferences.setPendingMainAttempt(false)
                 }
                 return@withContext when (decoyAttempt) {
                     is UnlockResult.Failure -> decoyAttempt
+                    UnlockResult.LockedDuringUnlock -> decoyAttempt
                     else -> UnlockResult.WrongCredentials
                 }
             }
 
             if (isHiddenActive) {
-                if (main.session.tryUnlockQuiet(password.copyOf(), countFailure = false)) {
-                    switchTo(main)
-                    password.fill('\u0000')
-                    return@withContext UnlockResult.Success
+                preferences.setPendingMainAttempt(true)
+                when (main.session.tryUnlockQuiet(password.copyOf(), countFailure = false)) {
+                    QuietUnlockResult.Accepted -> {
+                        preferences.setPendingMainAttempt(false)
+                        switchTo(main)
+                        password.fill('\u0000')
+                        return@withContext UnlockResult.Success
+                    }
+                    QuietUnlockResult.Invalidated -> {
+                        preferences.setPendingMainAttempt(false)
+                        password.fill('\u0000')
+                        return@withContext UnlockResult.LockedDuringUnlock
+                    }
+                    QuietUnlockResult.Rejected -> Unit
                 }
                 val hiddenAttempt = hidden?.session?.unlockWithPassword(password.copyOf())
                 password.fill('\u0000')
-                if (hiddenAttempt !is UnlockResult.Success) {
-                    main.session.registerQuietFailure()
+                if (hiddenAttempt !is UnlockResult.Success &&
+                    hiddenAttempt !is UnlockResult.LockedDuringUnlock
+                ) {
+                    main.session.registerQuietFailure { preferences.setPendingMainAttempt(false) }
+                } else {
+                    preferences.setPendingMainAttempt(false)
                 }
                 return@withContext when (hiddenAttempt) {
                     is UnlockResult.Failure -> hiddenAttempt
+                    UnlockResult.LockedDuringUnlock -> hiddenAttempt
                     else -> UnlockResult.WrongCredentials
                 }
             }
@@ -531,11 +571,25 @@ class AppContainer(context: Context) {
         }
     }
 
-    /** Full wipe: both vaults, biometric key, preferences, and in-memory state. */
+    /** Full wipe: every configured space (loaded or not), biometric key, preferences, and memory. */
     suspend fun wipeVault() {
         mainSpace.wipeData()
-        decoySpace?.wipeData()
-        hiddenSpace?.wipeData()
+        // A fresh process can unlock main directly by biometrics or recovery, leaving the
+        // alternate spaces unloaded. A full wipe must still erase their persisted data.
+        runCatching {
+            if (preferences.settings.value.duressVerifier.isNotBlank() ||
+                KeyMaterialStore(appContext, DECOY_KEY_PREFS).hasVault()
+            ) {
+                (decoySpace ?: ensureDecoySpace()).wipeData()
+            }
+        }
+        runCatching {
+            if (preferences.settings.value.hiddenVerifier.isNotBlank() ||
+                KeyMaterialStore(appContext, HIDDEN_KEY_PREFS).hasVault()
+            ) {
+                (hiddenSpace ?: ensureHiddenSpace()).wipeData()
+            }
+        }
         decoySpace = null
         hiddenSpace = null
         biometricKeyStore.deleteKey()
@@ -667,6 +721,8 @@ class AppContainer(context: Context) {
         const val MAIN_ID = "main"
         const val DECOY_ID = "decoy"
         const val HIDDEN_ID = "hidden"
+        const val DECOY_KEY_PREFS = "locker_key_material_decoy"
+        const val HIDDEN_KEY_PREFS = "locker_key_material_hidden"
     }
 }
 

@@ -240,6 +240,17 @@ class AppPreferences(context: Context) {
         _settings.value = read()
     }
 
+    /**
+     * commit() for the same reason as [setFailedAttempts]: a main guess made through an
+     * alternate lock screen is committed before the password test, so killing the process
+     * mid-handoff cannot erase the rejection. A space that accepts the password clears it.
+     */
+    fun setPendingMainAttempt(value: Boolean) {
+        prefs.edit().putBoolean("pending_main_attempt", value).commit()
+    }
+
+    fun pendingMainAttempt(): Boolean = prefs.getBoolean("pending_main_attempt", false)
+
     fun reset() {
         prefs.edit().clear().apply()
         _settings.value = read()

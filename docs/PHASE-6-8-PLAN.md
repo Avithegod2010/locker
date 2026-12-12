@@ -1,9 +1,11 @@
 # Locker — phases 6–8 implementation plan
 
-**Status (updated 2026-12-13):** Phase 7 is implemented in `e0b03b3`; cloud compilation
-passed, but the artifact upload was blocked by the GitHub Actions artifact-storage quota, so
-device verification is still pending. Phases 6A/6B remain plan-only and approval-gated. No
-dependency was added and no version was bumped.
+**Status (updated 2026-12-13):** Phase 7 is implemented in `e0b03b3`, compiled and unit-tested
+on the builder, and device-checked for PDF render, compress and merge. The signed APK was built
+through the public repository's non-publishing release workflow because the private builder's
+artifact upload is blocked by the account quota. Trim, audio export, PDF extract/redact and
+lock-mid-tool remain untested. Phases 6A/6B remain plan-only and approval-gated. No dependency was
+added and no version was bumped.
 Written 2026-12-07 against branch `feat/secure-media-upgrade` at `33dc0b3`, version 1.13.1 / code 16.
 
 This plan answers the questions in `docs/NEXT-WORK.md` with concrete file-level work, so the next

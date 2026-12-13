@@ -87,9 +87,10 @@ Device verification is required for the native consumers, because `MediaExtracto
 | PDF renders from the encrypted blob | PASS | opened `Scan_20261207_184409`, pages 1–2 rendered |
 | PDF compress | PASS | 32.0 MB → 4.1 MB new item, no decrypt step |
 | PDF merge | PASS | 4.1 MB + 10.4 MB → 9.8 MB new item |
-| PDF extract / redact | UNTESTED | not run in this pass |
+| PDF extract | PASS | range `1` produced `… (pages)`; list went 38 → 39 |
+| PDF redact | PASS | box burned into page 1, every page rebuilt, `… (redacted)` item |
 | No `cache/share` file during a PDF tool run | UNTESTED | release APK is not debuggable, so the cache could not be inspected; the decrypt call is gone in code |
-| Video trim / compress / audio export | UNTESTED | the test vault has no video; importing a generated 4 s MP4 produced no item (not proven related to this change) |
+| Video trim / compress / audio export | UNTESTED | the test vault has no video; importing a generated 4 s MP4 returns to the list as if saved or duplicate but creates no visible item in any collection or search. That import defect is outside the tool path and is not proven related to this change. |
 | Trim "replace original" backup | UNTESTED | depends on trim |
 | Lock mid-tool fails cleanly | UNTESTED | not run |
 

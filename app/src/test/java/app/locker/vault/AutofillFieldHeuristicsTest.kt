@@ -75,5 +75,44 @@ class AutofillFieldHeuristicsTest {
                 AutofillFieldEvidence(hintText = "Email address")
             )
         )
+        // Input type alone (no hints, id or hint text) still identifies a password field.
+        assertEquals(
+            AutofillFieldRole.PASSWORD,
+            AutofillFieldHeuristics.role(
+                AutofillFieldEvidence(inputType = 0x81)
+            )
+        )
+    }
+
+    @Test
+    fun `chrome inputmode email and username name are detected`() {
+        assertEquals(
+            AutofillFieldRole.USERNAME,
+            AutofillFieldHeuristics.role(
+                AutofillFieldEvidence(
+                    tagName = "input",
+                    attributes = mapOf("inputmode" to "email")
+                )
+            )
+        )
+        assertEquals(
+            AutofillFieldRole.USERNAME,
+            AutofillFieldHeuristics.role(
+                AutofillFieldEvidence(
+                    tagName = "input",
+                    attributes = mapOf("name" to "username")
+                )
+            )
+        )
+    }
+
+    @Test
+    fun `password wording wins over username wording`() {
+        assertEquals(
+            AutofillFieldRole.PASSWORD,
+            AutofillFieldHeuristics.role(
+                AutofillFieldEvidence(hintText = "Email or password")
+            )
+        )
     }
 }

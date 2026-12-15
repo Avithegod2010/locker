@@ -6,6 +6,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.ByteArrayOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 class PasswordImportTest {
 
@@ -115,5 +118,50 @@ class PasswordImportTest {
             PasswordImport.parseBytes("name,url,username,password\na,b,c,d".toByteArray(), maxBytes = 4)
         }
         assertTrue(error.message.orEmpty().contains("too large", ignoreCase = true))
+        assertTrue(error.message.orEmpty().contains("4 bytes", ignoreCase = true))
+    }
+
+    @Test
+    fun `zip with too many entries is rejected`() {
+        val zip = zipOf((0 until 70).map { "f$it.txt" to "x" })
+        val error = assertThrows(PasswordImport.Unrecognized::class.java) {
+            PasswordImport.parseBytes(zip)
+        }
+        assertTrue(error.message.orEmpty().contains("too many files", ignoreCase = true))
+    }
+
+    @Test
+    fun `zip expansion across ignored entries is capped`() {
+        val block = ByteArray(9 * 1024 * 1024) { 'a'.code.toByte() }
+        val zip = zipOf(listOf("a.bin" to block, "b.bin" to block))
+        val error = assertThrows(PasswordImport.Unrecognized::class.java) {
+            PasswordImport.parseBytes(zip)
+        }
+        assertTrue(error.message.orEmpty().contains("too large", ignoreCase = true))
+    }
+
+    @Test
+    fun `csv error never echoes a possible data row`() {
+        val error = assertThrows(PasswordImport.Unrecognized::class.java) {
+            PasswordImport.parse("s3cr3t-value,https://bank.example")
+        }
+        val message = error.message.orEmpty()
+        assertFalse(message.contains("s3cr3t-value"))
+        assertTrue(message.contains("password column", ignoreCase = true))
+    }
+
+    private fun zipOf(entries: List<Pair<String, Any>>): ByteArray {
+        val out = ByteArrayOutputStream()
+        ZipOutputStream(out).use { zip ->
+            entries.forEach { (name, content) ->
+                zip.putNextEntry(ZipEntry(name))
+                when (content) {
+                    is ByteArray -> zip.write(content)
+                    else -> zip.write(content.toString().toByteArray())
+                }
+                zip.closeEntry()
+            }
+        }
+        return out.toByteArray()
     }
 }

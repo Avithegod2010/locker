@@ -335,7 +335,7 @@ fun SecuritySettingsScreen(
                             "Chrome is still using Google Password Manager. Tap here, then choose Autofill services > Autofill using another service and restart Chrome."
                         chromeStatuses.any { it.state == ChromeAutofillState.USES_ANDROID_AUTOFILL } &&
                             chromeStatuses.none { it.state == ChromeAutofillState.NOT_ANSWERED } ->
-                            "Chrome is set to use Locker. Locker will appear beside Google Password Manager in Chrome's autofill menu while this vault is unlocked."
+                            "Chrome is set to use Android autofill. Keep Locker selected in Android Settings > Autofill; Locker will appear in Chrome's autofill menu while this vault is unlocked."
                         else ->
                             "Chrome did not report its autofill setting. Update Chrome, or open Chrome > Settings > Autofill services > Autofill using another service, then restart Chrome."
                     },

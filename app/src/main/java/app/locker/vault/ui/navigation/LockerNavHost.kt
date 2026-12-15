@@ -429,7 +429,7 @@ private fun addDestination(kind: AddKind, collectionId: String): String? = when 
     AddKind.THING -> Routes.new(VaultType.THING, collectionId)
     AddKind.SECRET -> Routes.new(VaultType.SECRET, collectionId)
     AddKind.CONTACT -> Routes.LEGACY_NEW
-    AddKind.CONTACT_IMPORT -> Routes.LEGACY_IMPORT
+    AddKind.CONTACT_IMPORT -> Routes.IMPORT
     AddKind.VOICE -> Routes.RECORDER
     AddKind.SCAN -> Routes.SCANNER
     AddKind.FOLDER -> null

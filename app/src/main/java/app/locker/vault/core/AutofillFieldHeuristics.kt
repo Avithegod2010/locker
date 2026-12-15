@@ -25,7 +25,7 @@ object AutofillFieldHeuristics {
     private const val TYPE_TEXT_VARIATION_VISIBLE_PASSWORD = 0x00000090
     private const val TYPE_TEXT_VARIATION_WEB_PASSWORD = 0x000000e0
     private val NAME_HINTS = listOf("password", "passwd", "passcode", "pwd")
-    private val USER_HINTS = listOf("username", "user", "email", "login", "phone", "account")
+    private val USER_HINTS = listOf("username", "user", "email", "login")
 
     fun role(evidence: AutofillFieldEvidence): AutofillFieldRole {
         val hints = evidence.hints.map { it.lowercase(Locale.US) }

@@ -15,6 +15,8 @@ import java.util.zip.ZipInputStream
 object PasswordImport {
     const val GENERIC_PROVIDER = "Generic export"
     const val MAX_FILE_BYTES = 16 * 1024 * 1024
+    private const val MAX_ZIP_ENTRIES = 64
+    private const val MAX_ZIP_EXPANDED_BYTES = MAX_FILE_BYTES
 
     data class Row(
         val title: String,
@@ -39,9 +41,12 @@ object PasswordImport {
     fun parseBytes(bytes: ByteArray, maxBytes: Int = MAX_FILE_BYTES): Parsed {
         if (bytes.isEmpty()) throw Unrecognized("The file is empty.")
         if (bytes.size > maxBytes) {
-            throw Unrecognized(
-                "The file is too large to import (maximum ${maxBytes / (1024 * 1024)} MB)."
-            )
+            val limit = when {
+                maxBytes >= 1024 * 1024 -> "${maxBytes / (1024 * 1024)} MB"
+                maxBytes >= 1024 -> "${maxBytes / 1024} KB"
+                else -> "$maxBytes bytes"
+            }
+            throw Unrecognized("The file is too large to import (maximum $limit).")
         }
         if (bytes.size >= 4 &&
             bytes[0] == 0x50.toByte() &&
@@ -66,19 +71,30 @@ object PasswordImport {
     private fun parseZip(bytes: ByteArray): Parsed {
         var csvName: String? = null
         var csvText: String? = null
+        var entries = 0
+        val budget = intArrayOf(MAX_ZIP_EXPANDED_BYTES)
         ZipInputStream(bytes.inputStream()).use { zip ->
             var entry = zip.nextEntry
             while (entry != null) {
-                val name = entry.name
-                if (name == "export.data" || name.endsWith(".data")) {
-                    val text = readEntryText(zip, MAX_FILE_BYTES)
-                    if (text.trimStart().startsWith("{")) {
-                        return parse1PuxText(text)
-                    }
+                entries++
+                if (entries > MAX_ZIP_ENTRIES) {
+                    throw Unrecognized("The ZIP archive has too many files to import safely.")
                 }
-                if (csvText == null && name.endsWith(".csv", ignoreCase = true)) {
-                    csvText = readEntryText(zip, MAX_FILE_BYTES)
-                    csvName = name
+                val name = entry.name
+                val isData = name == "export.data" || name.endsWith(".data")
+                val isCsv = csvText == null && name.endsWith(".csv", ignoreCase = true)
+                when {
+                    isData -> {
+                        val text = readEntryText(zip, budget)
+                        if (text.trimStart().startsWith("{")) {
+                            return parse1PuxText(text)
+                        }
+                    }
+                    isCsv -> {
+                        csvText = readEntryText(zip, budget)
+                        csvName = name
+                    }
+                    else -> drainEntry(zip, budget)
                 }
                 entry = zip.nextEntry
             }
@@ -98,7 +114,7 @@ object PasswordImport {
         return parsed.copy(provider = provider)
     }
 
-    private fun readEntryText(zip: ZipInputStream, maxBytes: Int): String {
+    private fun readEntryText(zip: ZipInputStream, budget: IntArray): String {
         val out = java.io.ByteArrayOutputStream()
         val buffer = ByteArray(64 * 1024)
         var total = 0
@@ -106,12 +122,27 @@ object PasswordImport {
             val count = zip.read(buffer)
             if (count <= 0) break
             total += count
-            if (total > maxBytes) {
+            if (total > budget[0]) {
                 throw Unrecognized("The export is too large to import safely.")
             }
             out.write(buffer, 0, count)
         }
+        budget[0] -= total
         return out.toByteArray().toString(Charsets.UTF_8)
+    }
+
+    private fun drainEntry(zip: ZipInputStream, budget: IntArray) {
+        val buffer = ByteArray(64 * 1024)
+        var total = 0
+        while (true) {
+            val count = zip.read(buffer)
+            if (count <= 0) break
+            total += count
+            if (total > budget[0]) {
+                throw Unrecognized("The export is too large to import safely.")
+            }
+        }
+        budget[0] -= total
     }
 
     private fun parseBitwardenJson(text: String): Parsed {
@@ -350,11 +381,10 @@ object PasswordImport {
         if (dataRows.isEmpty()) throw Unrecognized("The export only contained a header row.")
 
         if (!hasPasswordColumnAliases(header)) {
-            // No recognizable header at all: cannot map columns safely.
-            val sample = header.take(3).joinToString(", ")
+            // No recognizable header at all: never echo a possible data row back to the UI.
             throw Unrecognized(
-                "This CSV export could not be recognised. Columns such as \"$sample\" " +
-                    "did not include a password field."
+                "This CSV export could not be recognised: no password column was found. " +
+                    "Choose an export that includes a header row."
             )
         }
 

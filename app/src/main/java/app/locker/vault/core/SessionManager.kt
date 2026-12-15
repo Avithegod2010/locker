@@ -156,8 +156,12 @@ class SessionManager(
      * place. Only valid immediately after [adoptRestoredVault].
      */
     fun enterRestoredVaultRecovery(): UnlockResult {
-        if (masterKey == null || _pendingRecoveryCode.value == null) {
-            return UnlockResult.Failure("Restored vault is not ready")
+        if (masterKey == null) return UnlockResult.Failure("Restored vault is not ready")
+        if (_pendingRecoveryCode.value == null) {
+            // The vault is committed and its key is in memory, but the one-time recovery
+            // code is unavailable. Never strand it on SETUP; lock it so the new password works.
+            _state.value = SessionState.LOCKED
+            return UnlockResult.Success
         }
         _state.value = SessionState.RECOVERY
         return UnlockResult.Success

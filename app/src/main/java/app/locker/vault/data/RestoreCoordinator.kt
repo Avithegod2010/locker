@@ -94,10 +94,11 @@ class RestoreCoordinator(
             // that launched it leaving composition (which previously rolled the whole fresh
             // restore back and returned the user to the welcome screen).
             withContext(NonCancellable + Dispatchers.IO) {
-                var hadVaultAtStart = false
+                // Capture this before recovery: if recovery itself fails unexpectedly, an
+                // existing vault must still never be treated as an empty fresh install.
+                val hadVaultAtStart = keyMaterialStore.hasVault()
                 try {
                     recoverIfNeeded()
-                    hadVaultAtStart = keyMaterialStore.hasVault()
                     if (request.kind == RestoreKind.FRESH_INSTALL) {
                         check(!keyMaterialStore.hasVault()) {
                             "A vault already exists. Use \"Merge into this vault\" or " +
@@ -157,6 +158,7 @@ class RestoreCoordinator(
                     // failure and must never delete a freshly adopted vault.
                     if (request.kind == RestoreKind.FRESH_INSTALL &&
                         !hadVaultAtStart &&
+                        !keyMaterialStore.hasVault() &&
                         RestoreFailurePolicy.shouldDiscardFreshInstall(t)
                     ) {
                         withContext(NonCancellable) { runCatching { discardFreshInstall() } }
@@ -180,8 +182,14 @@ class RestoreCoordinator(
                 RestoreRecoveryAction.CLEAN_STAGING -> deleteRecursively(staging)
                 RestoreRecoveryAction.DELETE_STAGING -> deleteRecursively(staging)
                 RestoreRecoveryAction.DISCARD_FRESH_INSTALL -> {
-                    // No pre-existing user data can be lost here: a fresh install starts empty.
-                    discardFreshInstall()
+                    if (keyMaterialStore.hasVault()) {
+                        // Key material was adopted just before a crash/phase write: the vault is
+                        // committed and must be kept, only leftover staging is removed.
+                        deleteRecursively(staging)
+                    } else {
+                        // No pre-existing user data can be lost here: a fresh install starts empty.
+                        discardFreshInstall()
+                    }
                 }
                 RestoreRecoveryAction.RESTORE_DB_BACKUP -> {
                     if (backupDb.exists()) {
@@ -193,6 +201,14 @@ class RestoreCoordinator(
                     repository.refresh()
                 }
                 RestoreRecoveryAction.RESTORE_FILE_BACKUP -> {
+                    // At FILES_SWAPPED the database has already been replaced with the new one,
+                    // so rolling back files alone would leave new rows paired with old blobs.
+                    // Restore both the database and the files.
+                    if (backupDb.exists()) {
+                        db.closeDatabase()
+                        db.databaseFile().delete()
+                        backupDb.copyTo(db.databaseFile(), overwrite = true)
+                    }
                     if (backupFiles.exists()) {
                         deleteRecursively(files.vaultDirectory())
                         files.vaultDirectory().mkdirs()

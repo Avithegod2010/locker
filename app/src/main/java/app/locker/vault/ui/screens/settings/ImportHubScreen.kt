@@ -265,28 +265,41 @@ fun ImportContactsContent() {
                     if (!importing && selected.isNotEmpty()) {
                         importing = true
                         result = null
+                        error = null
                         scope.launch {
+                            val attempted = candidates.indices.filter { index ->
+                                index in selected && !(skipDuplicates && index in duplicateIndexes)
+                            }
+                            val skipped = candidates.size - attempted.size
                             var imported = 0
-                            var skipped = 0
-                            candidates.forEachIndexed { index, contact ->
-                                if (index !in selected || (skipDuplicates && index in duplicateIndexes)) {
-                                    skipped++
-                                    return@forEachIndexed
+                            var failed = 0
+                            attempted.forEach { index ->
+                                val contact = candidates[index]
+                                val added = runCatching {
+                                    app.repository.addLegacyContact(
+                                        name = contact.name,
+                                        relationship = contact.relationship,
+                                        contact = contact.contact,
+                                        notes = contact.notes
+                                    )
                                 }
-                                val added = app.repository.addLegacyContact(
-                                    name = contact.name,
-                                    relationship = contact.relationship,
-                                    contact = contact.contact,
-                                    notes = contact.notes
-                                )
-                                if (added.isSuccess) imported++ else skipped++
+                                if (added.isSuccess && added.getOrNull()?.isSuccess == true) imported++ else failed++
                             }
                             importing = false
-                            result = "Imported $imported contact${if (imported == 1) "" else "s"}" +
-                                if (skipped > 0) ", skipped $skipped" else ""
-                            candidates = emptyList()
-                            selected = emptySet()
-                            fileLabel = null
+                            if (failed > 0) {
+                                error = "Could not save $failed contact${if (failed == 1) "" else "s"} " +
+                                    "to the vault. Your selection is still here so you can try again."
+                                result = if (imported > 0) {
+                                    "Imported $imported contact${if (imported == 1) "" else "s"} before the error."
+                                } else null
+                            } else {
+                                error = null
+                                result = "Imported $imported contact${if (imported == 1) "" else "s"}" +
+                                    if (skipped > 0) ", skipped $skipped" else ""
+                                candidates = emptyList()
+                                selected = emptySet()
+                                fileLabel = null
+                            }
                         }
                     }
                 },

@@ -64,17 +64,9 @@ class LockerAutofillService : AutofillService() {
         }
         val packageName = activeStructure.activityComponent?.packageName
             ?: request.fillContexts.firstOrNull()?.structure?.activityComponent?.packageName.orEmpty()
-        var domain = findWebDomain(activeStructure)
-        if (domain.isBlank()) {
-            // Chrome compatibility mode can report the web domain late or in another context.
-            for (index in request.fillContexts.indices.reversed()) {
-                val found = findWebDomain(request.fillContexts[index].structure)
-                if (found.isNotBlank()) {
-                    domain = found
-                    break
-                }
-            }
-        }
+        // Never borrow a web origin from a different fill context: a cross-origin frame with
+        // no origin of its own must not be treated as the page that happens to carry a domain.
+        val domain = findWebDomain(activeStructure)
         if (container.isSampleOnly || container.session.state.value != SessionState.UNLOCKED) {
             // A locked vault does not silently return "no suggestions". It offers one
             // explicit unlock action; the activity authenticates and builds any dataset
@@ -140,11 +132,10 @@ class LockerAutofillService : AutofillService() {
             callback.onSuccess()
             return
         }
-        var domain = findWebDomain(structure)
-        if (domain.isBlank()) {
-            domain = structures.asSequence().map(::findWebDomain).firstOrNull { it.isNotBlank() }.orEmpty()
-        }
-        val packageName = structure.activityComponent?.packageName.orEmpty()
+        // Save only under the origin of the structure that actually owns the fields.
+        val domain = findWebDomain(structure)
+        val packageName = structure.activityComponent?.packageName
+            ?: request.fillContexts.firstOrNull()?.structure?.activityComponent?.packageName.orEmpty()
         val title = domain.ifBlank { packageName }.ifBlank { "Autofilled login" }
         container.appScope.launch {
             val existing = container.repository.items.value.firstOrNull { item ->

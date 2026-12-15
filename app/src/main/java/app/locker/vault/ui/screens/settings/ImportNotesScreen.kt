@@ -300,16 +300,21 @@ private const val MAX_NOTE_FILE_BYTES = 8L * 1024 * 1024
 
 private fun readNote(context: android.content.Context, uri: Uri): Result<NoteImport.Result> =
     runCatching {
-        var name = uri.lastPathSegment ?: "note.txt"
+        var displayName: String? = null
         runCatching {
             context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
                 ?.use { cursor ->
                     val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
                     if (index >= 0 && cursor.moveToFirst()) {
-                        cursor.getString(index)?.let { name = it }
+                        displayName = cursor.getString(index)
                     }
                 }
         }
+        // Some providers expose only an opaque URI without a display name. Treat that as a
+        // plain text note; NoteImport.parse recognises markdown and JSON from the content.
+        val candidate = displayName?.takeIf { it.isNotBlank() }
+            ?: uri.lastPathSegment?.substringAfterLast('/')
+        val name = candidate?.takeIf { it.contains('.') } ?: "note.txt"
         val extension = name.substringAfterLast('.', "").lowercase()
         if (extension !in setOf("txt", "md", "markdown", "json")) {
             error("Unsupported file type. Choose .txt, .md, .markdown or .json note files.")

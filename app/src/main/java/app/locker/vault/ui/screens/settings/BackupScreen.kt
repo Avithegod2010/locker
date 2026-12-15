@@ -143,6 +143,8 @@ fun BackupScreen(onBack: () -> Unit) {
     ) { uri ->
         app.session.endExternalActivity()
         if (uri == null) return@rememberLauncherForActivityResult
+        error = null
+        lastSummary = null
         restoreUri = uri
         restorePassword = ""
         showRestorePassword = true

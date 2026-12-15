@@ -2,8 +2,9 @@ package app.locker.vault.autofill
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
-import android.provider.Settings
+import android.os.Build
 
 /**
  * Chrome 135+ delegates web autofill to Android's selected AutofillService only when Chrome's own
@@ -34,7 +35,9 @@ object ChromeAutofill {
         "com.android.chrome" to "Chrome",
         "com.chrome.beta" to "Chrome Beta",
         "com.chrome.dev" to "Chrome Dev",
-        "com.chrome.canary" to "Chrome Canary"
+        "com.chrome.canary" to "Chrome Canary",
+        "com.google.android.apps.chrome" to "Chrome",
+        "org.chromium.chrome" to "Chromium"
     )
 
     fun contentUri(packageName: String): Uri =
@@ -42,7 +45,15 @@ object ChromeAutofill {
 
     fun query(context: Context, packageName: String): ChromeAutofillState {
         val installed = runCatching {
-            context.packageManager.getPackageInfo(packageName, 0)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.packageManager.getPackageInfo(
+                    packageName,
+                    PackageManager.PackageInfoFlags.of(0)
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.getPackageInfo(packageName, 0)
+            }
         }.isSuccess
         if (!installed) return ChromeAutofillState.NOT_INSTALLED
         return runCatching {
@@ -82,20 +93,10 @@ object ChromeAutofill {
             addCategory(Intent.CATEGORY_PREFERENCE)
         }
         val target = packageName ?: statuses(context).firstOrNull()?.packageName
-        if (target != null) {
-            intent.setPackage(target)
-            return runCatching {
-                context.startActivity(intent)
-                true
-            }.getOrElse { false }
-        }
+            ?: return false
+        intent.setPackage(target)
         return runCatching {
-            context.startActivity(
-                Intent.createChooser(
-                    Intent(intent).setPackage(null),
-                    "Choose Chrome"
-                )
-            )
+            context.startActivity(intent)
             true
         }.getOrElse { false }
     }

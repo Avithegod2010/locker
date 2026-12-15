@@ -1075,6 +1075,47 @@ private fun GalleryViewer(
         }
     }
 
+    fun startStripStored(item: VaultItem) {
+        val kind = ShareMetadata.kindFor(item.mimeType, item.isImage, item.isVideo)
+        if (kind == MediaKind.OTHER) return
+        metadataPrompt = MetadataPromptRequest(
+            kind = kind,
+            initial = ShareMetadata.allFields(kind),
+            title = if (kind == MediaKind.PHOTO) {
+                "Remove metadata from this photo?"
+            } else {
+                "Remove metadata from this video?"
+            },
+            confirmLabel = "Remove",
+            allowRemember = false
+        ) { fields, _ ->
+            if (fields.isEmpty()) {
+                android.widget.Toast.makeText(
+                    context,
+                    "Choose at least one detail to remove",
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+            } else {
+                scope.launch {
+                    val result = runCatching { app.repository.stripItemMetadata(item, fields) }
+                    result.onSuccess {
+                        android.widget.Toast.makeText(
+                            context,
+                            "Metadata removed",
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    }.onFailure {
+                        android.widget.Toast.makeText(
+                            context,
+                            it.message ?: "Could not remove metadata",
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            }
+        }
+    }
+
     fun startExport(item: VaultItem) {
         val kind = ShareMetadata.kindFor(item.mimeType, item.isImage, item.isVideo)
         val prefs = app.preferences
@@ -1258,6 +1299,10 @@ private fun GalleryViewer(
             onExport = {
                 detailsFor = null
                 startExport(item)
+            },
+            onRemoveMetadata = {
+                detailsFor = null
+                startStripStored(item)
             }
         )
     }
@@ -1437,7 +1482,8 @@ private fun DetailsSheet(
     onDismiss: () -> Unit,
     onFavourite: () -> Unit,
     onShare: () -> Unit,
-    onExport: () -> Unit
+    onExport: () -> Unit,
+    onRemoveMetadata: () -> Unit
 ) {
     val app = LocalAppContainer.current
     val details = item.mediaDetails
@@ -1566,6 +1612,13 @@ private fun DetailsSheet(
                     onClick = onExport,
                     modifier = Modifier.weight(1f)
                 )
+            }
+            Spacer(Modifier.height(8.dp))
+            TextButton(
+                onClick = onRemoveMetadata,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Remove metadata from this item")
             }
         }
     }

@@ -20,6 +20,7 @@ import app.locker.vault.core.CrashReporter
 import app.locker.vault.core.DisguiseManager
 import app.locker.vault.core.KeyMaterialStore
 import app.locker.vault.core.PlaybackMemory
+import app.locker.vault.core.QuietUnlockResult
 import app.locker.vault.core.SecureClipboard
 import app.locker.vault.core.QuietUnlockResult
 import app.locker.vault.core.SessionManager

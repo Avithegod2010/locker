@@ -25,6 +25,34 @@ data class WhatsNewRelease(
 object WhatsNew {
     private val entries = listOf(
         WhatsNewRelease(
+            versionName = "1.16.0",
+            versionCode = 19,
+            title = "Your icon, your metadata",
+            intro = "Locker 1.16 lets you pick a blue or dark app icon and choose which photo and video details leave the vault. Imported originals now stay untouched, and the PDF and media tools read straight from the encrypted vault.",
+            highlights = listOf(
+                "Choose the Blue (default) or Dark app icon in Appearance > App icon",
+                "Imported photos and videos stay unchanged; tick which details to leave out when you share, export or open them",
+                "Save your sharing choices in Security > Privacy > Sharing, or answer once during setup",
+                "Remove selected details from an existing vault photo or video"
+            ),
+            improvements = listOf(
+                "Autofill matches the website you are visiting and supports app associations you approve for the app's signing certificate",
+                "PDF and media tools work directly on the encrypted vault without a decrypted working copy",
+                "Backups carry portable settings such as your theme, and restoring applies them",
+                "Import notes from TXT, Markdown or Google Keep Takeout JSON; add contacts from vCard files; create folders from the + sheet and inside folders",
+                "Folder-only home layout, plus fullscreen video with brightness and volume controls"
+            ),
+            fixes = listOf(
+                "Long settings values no longer squash titles such as Import TOTP QR",
+                "Video playback pauses with the app, returns to portrait after fullscreen and no longer freezes",
+                "The add button now works inside an opened folder"
+            ),
+            security = listOf(
+                "Wrong guesses on decoy, hidden and collection lock screens now count toward erase-after-attempts",
+                "Password verifiers are compared in constant time, and a full wipe erases alternate vaults that were not loaded"
+            )
+        ),
+        WhatsNewRelease(
             versionName = "1.15.0",
             versionCode = 18,
             title = "A guided start and a new look",

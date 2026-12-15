@@ -1,5 +1,20 @@
 # Known limitations
 
+## 1.16.0 notes
+
+- **Imports keep the original file.** Photos and videos are encrypted byte-for-byte as
+  imported; EXIF and video metadata are no longer stripped at import. Metadata stays
+  encrypted inside the vault item, and only the categories selected by the user are
+  removed from shared, exported, opened or stripped copies.
+- **Video metadata removal is MP4/MOV-only.** Photos use lossless ExifInterface tag
+  removal with orientation preserved. Videos use an in-place MP4/MOV box editor;
+  unsupported containers or malformed files fail cleanly instead of producing a copy
+  with metadata left in, so sharing with removal selected is unavailable for those
+  files.
+- **Stored metadata removal changes the vault copy.** **Remove metadata** on an existing
+  photo or video rebuilds the item's encrypted file, thumbnail, hash and in-app details
+  from the stripped copy; that change cannot be undone from the item.
+
 Consolidated from the project brief and the 1.12.0 branch. "Not implemented"
 means there is no code path for it in this version; "not verified" means the
 code exists but no check has been recorded.

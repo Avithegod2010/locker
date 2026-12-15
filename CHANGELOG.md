@@ -2,6 +2,50 @@
 
 All notable changes to Locker are recorded here. Versions follow the release tags on GitHub.
 
+## 1.16.0
+
+- **App icon picker** - choose **Blue** (folder and lock, default) or **Dark** (black and grey)
+  in **Appearance > App icon**. New adaptive vector icons with a monochrome layer; launcher
+  aliases, shortcuts, the widget and disguises stay in sync.
+- **Imports keep originals** - importing a photo no longer strips or rewrites EXIF; the original
+  bytes are encrypted unchanged.
+- **Metadata choices on share, export and open with** - photos and videos ask which details to
+  leave out: photos (location/GPS, camera and device, date and time, editing app, other details)
+  and videos (location/GPS, creation date, device and app, title and other tags). **Don't ask
+  again** saves the choice; defaults live in **Security > Privacy > Sharing**, and the welcome
+  guide asks once during setup.
+- **Remove metadata from stored media** - item details and the overflow menu can strip selected
+  categories from an existing encrypted photo or video. Photos are edited losslessly with
+  orientation preserved; videos use an in-place MP4/MOV box editor that zero-fills removed
+  metadata and header timestamps.
+- **Encrypted tools** - PDF compress, extract, redact, merge and page rendering, plus video trim,
+  compress and audio-track export, now read directly from the encrypted vault without a decrypted
+  working copy.
+- **Autofill fixes and approved associations** - browser autofill matches the visited website
+  origin, detects fields across windows, can offer to save a submitted login, and supports
+  user-approved app-to-site associations bound to the app's signing certificate. A locked vault
+  offers a non-secret unlock action.
+- **Video player** - pause/resume with the app lifecycle, event-driven position updates,
+  fullscreen with portrait restore, brightness and volume controls, side gestures, audio focus
+  and noisy-audio handling.
+- **Backups carry settings** - new archives include portable settings (theme, true black, timers,
+  sort, haptics, trash, generator options, network switch, folder-only home, auto-backup flags)
+  and restore applies them; biometric unlock still has to be enrolled again.
+- **More imports and folders** - import notes from TXT, Markdown, Google Keep Takeout JSON or
+  simple JSON arrays; import contacts from vCard files; create a folder from the home + sheet and
+  add items from inside an opened folder; choose a folder-only home layout.
+- **Fixes** - long settings values no longer squash titles (for example **Import TOTP QR**), the
+  add button stays inside the folder screen, and the orphaned old camera path and unused helpers
+  were removed.
+- **Security** - duress password verifiers are compared in constant time; wrong guesses through
+  decoy, hidden and collection locks now count toward erase-after-attempts; a full wipe erases
+  alternate vaults even when they were not loaded; pending main-vault attempts survive process
+  death; Bouncy Castle updated to 1.87; unused code and resources removed; dependency review and
+  Dependabot configuration added.
+- **Toolchain** - Android Gradle Plugin 9.5.3 with built-in Kotlin, Gradle 9.9.4, Kotlin 2.5.0,
+  Compose BOM 2026.12.00, compileSdk 37.1, CameraX 1.7 and Navigation 2.10.2.
+- Version 1.16.0 (versionCode 19).
+
 ## 1.15.0
 
 - **Welcome guide** — a four-step tour after onboarding: what Locker can do, a live theme

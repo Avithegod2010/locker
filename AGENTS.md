@@ -14,12 +14,12 @@ Non-negotiable product constraints:
 - Same release signing key forever. Never change the keystore or applicationId.
 - Do not wipe user data during updates. Test installs must use `adb install -r`.
 - Screenshot protection defaults to **on**.
-- Launcher disguise icons stay flat coloured squircles; the real icon is a blue shield with a keypad.
+- Launcher disguise icons stay flat coloured squircles; the real icon is a blue folder-and-lock (default) or dark folder-and-lock (Appearance > App icon).
 
 ## Current state
 
-- **Latest release: 1.11.0** (versionCode 13).
-- Previous: 1.10.0 (versionCode 12) — trial polish, per-collection locks, autofill privacy fix. 1.9.0 (versionCode 11) release https://github.com/Avithegod2010/locker/releases/tag/v1.9.0
+- **Latest release: 1.16.0** (versionCode 19).
+- Previous: 1.15.0 (versionCode 18) - private gallery, welcome guide, blue shield icon. 1.11.0 (versionCode 13) release https://github.com/Avithegod2010/locker/releases/tag/v1.11.0
 - Signing certificate SHA-256: `96fb04402dbea1109402e6755e1b1187f393d632f0835d4a790b0ad083420867`.
 - Main line: `46d61d7` was the last docs commit before the 1.10.0 work.
 - The app is left at the welcome/onboarding screen after the last verification run.
@@ -146,7 +146,7 @@ app/src/main/java/app/locker/vault/
     VaultModels.kt          VaultItem, PasswordHistoryEntry, ItemHistoryEntry
     VaultRepository.kt      encrypted CRUD, history, tags, bulk actions
     VaultDb.kt              minimal SQLite schema (ids/types/timestamps + ciphertext)
-    EncryptedFileStore.kt   chunked file encryption, EXIF stripping, thumbnails
+    EncryptedFileStore.kt   chunked file encryption, share-copy metadata stripping, thumbnails
     PasswordImport.kt       CSV, Bitwarden JSON, KeePass XML, 1PUX, ZIP CSV
     TotpImport.kt           otpauth + Google Authenticator migration QR
     PasswordAudit.kt        weak/reused/old/expiry audit
@@ -181,7 +181,8 @@ Each space has its own `KeyMaterialStore`, `SessionManager`, `VaultRepository`, 
 
 ## Recently shipped
 
-- 1.11.0 — PDF tools (extract/merge/compress/destructive page redaction), on-device PDF text search with on-demand indexing, voice-memo skip silence, video audio-track export.
+- 1.16.0 - blue/dark app icon picker, unchanged photo imports with per-category metadata choices on share/export/open-with and stored-item removal, direct-from-vault PDF/media tools, autofill browser-origin matching and approved associations, backup settings, note/contact import, folder-only home, security hardening, AGP 9/Gradle 9.9/Compose 2026.12 upgrades.
+- 1.11.0 - PDF tools (extract/merge/compress/destructive page redaction), on-device PDF text search with on-demand indexing, voice-memo skip silence, video audio-track export.
 - 1.10.0 — trial sample content and first-run tour, trial countdown plus explicit trial delete, per-collection locks enforced across every listing surface, autofill no longer offers unmatched secrets.
 - 1.9.0 — trial vault with default password, persistent trial reminders, one-tap conversion, generated onboarding password.
 - 1.8.0 — hidden vault, Shamir 2-of-3 recovery shares, tamper warning, richer decoy, static encrypted QR transfer for text items.

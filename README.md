@@ -4,14 +4,14 @@
 
 <p><strong>Your offline Android vault for passwords, notes, documents and photos.</strong></p>
 
-<p><strong><a href="https://github.com/Avithegod2010/locker/releases/download/v1.11.0/Locker-1.11.0-release.apk">⬇️ Download APK v1.11.0</a></strong> · <a href="#quick-start">🚀 Quick start</a> · <a href="#whats-new-1-12-0">✨ What's new</a> · <a href="#backups-and-recovery">🗝️ Backups and recovery</a> · <a href="docs/verify-download.md">🔐 Verify your download</a> · <a href="SECURITY.md">🛡️ Security policy</a></p>
+<p><strong><a href="https://github.com/Avithegod2010/locker/releases/download/v1.16.0/Locker-1.16.0-release.apk">⬇️ Download APK v1.16.0</a></strong> · <a href="#quick-start">🚀 Quick start</a> · <a href="#whats-new-1-16-0">✨ What's new</a> · <a href="#backups-and-recovery">🗝️ Backups and recovery</a> · <a href="docs/verify-download.md">🔐 Verify your download</a> · <a href="SECURITY.md">🛡️ Security policy</a></p>
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="locker-hero.png" />
   <img src="locker-hero.gif" width="820" alt="Locker’s blue keypad shield set into an illustrated vault door" />
 </picture>
 
-<sub>Android 8.0 or newer · On-device encryption · No account required · <a href="https://github.com/Avithegod2010/locker/releases/tag/v1.11.0">Release notes</a></sub>
+<sub>Android 8.0 or newer · On-device encryption · No account required · <a href="https://github.com/Avithegod2010/locker/releases/tag/v1.16.0">Release notes</a></sub>
 
 </div>
 
@@ -27,12 +27,47 @@
 > [!TIP]
 > Open the trial vault to explore sample entries. Set your own password before adding personal data.
 
-<a name="whats-new-1-15-0"></a>
+<a name="whats-new-1-16-0"></a>
 
-## ✨ What's new in 1.15.0
+## What's new in 1.16.0
 
 > [!NOTE]
-> 1.15.0 (versionCode 18) is the current build on this branch.
+> 1.16.0 (versionCode 19) is the current release.
+
+- **App icon picker** - choose **Blue** (folder and lock, the default) or **Dark** (black and
+  grey) in **Appearance → App icon**. Disguises still take priority, and shortcuts and the widget
+  follow the active icon.
+- **Your metadata, your choice** - photos and videos are now imported unchanged, with their
+  original metadata encrypted inside the vault item. When you share, export or open a photo or
+  video in another app, a sheet lets you tick exactly which details to leave out (for example
+  location/GPS, camera and device, date and time, editing app, other details; videos also have
+  title and tags). **Don't ask again** remembers the choice for next time.
+- **Privacy > Sharing** - set the default categories to remove for photos and videos, or turn
+  **Ask every time** back on. The welcome guide asks once during setup whether to ask every time,
+  remove all details, or keep details.
+- **Remove metadata from existing items** - a photo or video already in the vault has a **Remove
+  metadata** action in its menu and details that strips the selected categories from the stored
+  encrypted copy. Photos keep their orientation; videos are edited in place without re-encoding.
+- **Encrypted tools** - PDF compress, extract, redact, merge and page rendering, plus video trim,
+  compress and audio-track export, now read directly from the encrypted vault instead of writing
+  a decrypted working copy to the cache.
+- **Autofill** - browsers match the visited website origin; user-approved app-to-site associations
+  are bound to the app's signing certificate; a locked vault offers a non-secret unlock action.
+- **More control** - brand-new video playback controls (fullscreen, brightness, volume, gesture
+  controls), backups that carry portable settings such as your theme, note import from TXT,
+  Markdown and Google Keep Takeout JSON, contact import from vCard, folders from the + sheet and
+  inside opened folders, and a folder-only home layout.
+- **Fixes and hardening** - long settings values no longer squash titles (**Import TOTP QR** wraps
+  correctly), wrong guesses on decoy/hidden/collection locks count toward erase-after-attempts,
+  verifiers are compared in constant time, and a full wipe covers unloaded alternate vaults.
+- Version 1.16.0 (versionCode 19).
+
+<a name="whats-new-1-15-0"></a>
+
+## ✨ Earlier: 1.15.0
+
+> [!NOTE]
+> 1.15.0 (versionCode 18) shipped before 1.16.0.
 
 - **Welcome guide** — after onboarding, a short four-step tour: what Locker can do, a live theme
   picker, how security and privacy work, then this release and a **Community & support** button.
@@ -47,8 +82,7 @@
 ## ✨ Earlier: 1.14.0
 
 > [!NOTE]
-> 1.14.0 (versionCode 17) is the current build on this branch. The downloadable APK linked above
-> may still be 1.13.1 until the release is tagged.
+> 1.14.0 (versionCode 17) shipped before 1.15.0.
 
 - **Private gallery** — **Photos** in the drawer opens a Google-Photos-style grid of encrypted
   photos and videos, grouped by the month they were taken. Videos carry a duration badge.
@@ -82,10 +116,7 @@
 ## ✨ Earlier: 1.12.0
 
 > [!NOTE]
-> 1.12.0 is the in-progress release candidate on this branch (versionCode 14).
-> The downloadable APK linked above is still v1.11.0; no 1.12.0 release has been
-> published. Automated results are recorded in [docs/TESTING.md](docs/TESTING.md),
-> and the new flows have **not yet been verified on a device**.
+> 1.12.0 (versionCode 14) shipped with recovery and reliability improvements.
 
 - **Restore on a fresh install** — from the welcome screen, choose **Restore a
   vault**, verify a `.locker` archive with its backup password, then set a new
@@ -180,18 +211,25 @@ vault.
 - **Expiry dates and dashboard** — give a secret or thing an optional expiry date (passports, insurance, cards, renewals). The item shows an Active / Expires soon / Expired card, and **Password health** lists everything expired or expiring within 30 days.
 - **Tag manager** — rename a tag everywhere from the drawer, merge it into an existing tag by renaming, or delete it from all items without touching the items themselves.
 - **Password-manager import** — offline import from Bitwarden (CSV and JSON), 1Password (CSV and .1pux), KeePass XML, LastPass, KeePassXC, Dashlane/ZIP CSV, Chrome/Edge, Firefox, Samsung Internet, and other CSV exports. You preview every row (with automatic duplicate detection) and choose what to import; folders that match an existing collection are filed there automatically, and TOTP secrets and notes come along. **Import TOTP QR** reads a single `otpauth://` link or a Google Authenticator migration QR from a screenshot or photo.
-- **Launcher disguise** — show the app as Calculator, Calendar, or Notes on the home screen. All three are usable: Calculator is a working calculator (enter the passcode and press `=`), Notes is a working notepad, and Calendar is a real month view — long-press the title in Notes or Calendar to enter the passcode. Your vault password is still required afterwards. Only one icon is shown at a time; if your launcher caches the old icon, use **Refresh launcher icon** in Security. Shortcuts and the home-screen widget follow the active alias.
+- **Notes import** - offline preview-first import of `.txt`, `.md`/`.markdown`, Google Keep Takeout JSON and simple JSON arrays, with duplicate skipping and an optional destination folder.
+- **App icon** - choose **Blue** (folder and lock, default) or **Dark** (black and grey) in **Appearance > App icon**. Both are adaptive vector icons with a monochrome layer, and launcher disguises still take priority.
+- **Launcher disguise** - show the app as Calculator, Calendar, or Notes on the home screen. All three are usable: Calculator is a working calculator (enter the passcode and press `=`), Notes is a working notepad, and Calendar is a real month view — long-press the title in Notes or Calendar to enter the passcode. Your vault password is still required afterwards. Only one icon is shown at a time; if your launcher caches the old icon, use **Refresh launcher icon** in Security. Shortcuts and the home-screen widget follow the active alias.
 - **Duress password (non-destructive)** — an optional second password that opens a separate decoy vault with its own keys, database, and files. Your real vault stays encrypted and untouched, and your normal password still opens it. Resetting the duress password rebuilds the decoy with fresh example entries.
 - **In-app video recording** — the secure camera has Photo and Video modes, records MP4 with optional audio (microphone permission is requested on first video use), and saves the clip straight into the encrypted vault with no gallery copy. Videos get encrypted thumbnails, resume where you left off, remember playback speed, can be trimmed in place with an automatic “(original)” copy kept in the vault, can export their audio track as an M4A vault item, and can be re-encoded on-device to a 720p or 480p copy.
 - **Voice memos** — record encrypted audio notes with a live waveform, pause and resume mid-recording, optionally skip silence automatically, then play them back with a waveform scrubber and 0.5×–2× speed.
 - **Document scanner** — capture several pages, straighten the detected page without manual corner dragging, optionally auto-capture once the page is steady, reorder pages, and save one encrypted PDF straight into the vault.
-- **PDF tools** — extract a page range, merge two vault PDFs, compress, or redact a page. Redaction rebuilds the page with the covered text burned out, and every result is a new encrypted item while the original stays untouched. Output pages are raster images, so PDF tools trade selectable text for guaranteed removal.
+- **PDF tools** - extract a page range, merge two vault PDFs, compress, or redact a page. Redaction rebuilds the page with the covered text burned out, and every result is a new encrypted item while the original stays untouched. Output pages are raster images, so PDF tools trade selectable text for guaranteed removal. PDF and media tools read their inputs directly from the encrypted vault without writing a decrypted working copy to the cache.
 - **PDF text search** — documents are indexed on-device at import, and the viewer can index an older or image-only PDF on demand. The recognised text is stored encrypted, so search finds documents by their contents.
 - **Media** — a private gallery of encrypted photos and videos with month grouping, albums from
   collections, a pager viewer with pinch zoom and a swipe-up details sheet, plus multi-select photo
   and video import, encrypted video playback, a secure in-app camera, PDF viewer, OCR search,
-  rotation, draw-and-save photo redaction, and a slideshow. Image imports strip GPS coordinates
-  and camera/device EXIF tags before anything is encrypted.
+  rotation, draw-and-save photo redaction, and a slideshow. Photos and videos are imported
+  unchanged with their original metadata encrypted inside the item. When sharing, exporting or
+  opening media in another app, choose which categories to remove (location/GPS, camera and
+  device, date and time, editing app, other details; videos also title and tags), or save
+  defaults in **Security > Privacy > Sharing**. Existing photos and videos have a **Remove
+  metadata** action that strips selected categories from the stored copy. Photos keep their
+  orientation; videos are edited in place without re-encoding.
 - **Local diagnostics** — an app-private crash log with build details, visible under **About → Diagnostics** and exportable as a plain text file through the system picker. No network path exists.
 - **Nested collections and smart folders** — collections can contain subcollections; any search (`type:secret tag:bank`) can be saved as a smart folder, renamed, given an icon, and pinned to Home.
 - **Daily automatic backups** — optional encrypted `.locker` snapshots into a folder you choose, at most once a day after a password unlock, rotating the last N archives. Every automatic snapshot is read back and verified before it replaces the previous one, and **Verify latest snapshot** runs a restore drill without touching the vault. Fully offline.
@@ -200,7 +238,7 @@ vault.
 - **Per-collection locks** — mark a collection as *Require unlock*. Its items are withheld from home, search, smart folders, autofill, archive, trash, password health, the tag manager, and the widget until you confirm with biometrics or your vault password. Unlocking lasts only for the current session, is cleared on lock, and can be undone with the lock button inside the collection. Child collections inherit the lock.
 - **Search and filters** — search across titles, usernames, notes, locations, filenames, OCR text, tags, custom fields, types, and collections; supports `type:`, `tag:`, `before:`, and `after:`.
 - **Share target and open-with** — send files, photos, videos, PDFs, or text to Locker from any app, or open supported files directly.
-- **Autofill** — fill saved logins in other apps while the vault is unlocked. Website-to-app matching requires an exact host or exact reverse-DNS package match (no subdomain or package-tail shortcuts) and offers no dataset for an unverified association; saving an autofilled password updates the matching login instead of creating a duplicate.
+- **Autofill** - fill saved logins in other apps while the vault is unlocked. In browsers Locker matches the visited website origin; native apps match only an exact host, exact reverse-DNS package, or an association you explicitly approved that is bound to the app's signing certificate. No dataset is offered for an unverified association, and a locked vault offers a non-secret unlock action first. Saving an autofilled password updates the matching login instead of creating a duplicate.
 - **Quick Settings tile, shortcuts, and a home-screen widget** — lock instantly, jump to a new note or secret, or open/lock from the launcher.
 - **Haptics** — subtle tactile feedback on cards, chips, and primary actions, with a toggle in Appearance.
 - **Files** — import any document, open it after decryption, share a temporary decrypted copy (with warning), or export it through the system file picker.

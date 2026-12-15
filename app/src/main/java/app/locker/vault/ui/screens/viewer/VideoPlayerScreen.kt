@@ -3,11 +3,14 @@ package app.locker.vault.ui.screens.viewer
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.media.AudioManager
 import android.os.ParcelFileDescriptor
 import android.provider.Settings
 import android.view.WindowManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -44,16 +47,19 @@ import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.BrightnessMedium
 import androidx.compose.material.icons.rounded.Compress
 import androidx.compose.material.icons.rounded.ContentCut
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Speed
@@ -99,6 +105,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -118,16 +125,22 @@ import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.ui.compose.ContentFrame
 import androidx.media3.ui.compose.SURFACE_TYPE_SURFACE_VIEW
 import app.locker.vault.core.CollectionLocks
+import app.locker.vault.core.MediaKind
+import app.locker.vault.core.MetadataField
 import app.locker.vault.core.SessionState
+import app.locker.vault.core.ShareMetadata
 import app.locker.vault.data.EncryptedMediaDataSource
 import app.locker.vault.data.EncryptedMediaUri
 import app.locker.vault.data.EncryptedProxyFile
 import app.locker.vault.data.MediaExport
 import app.locker.vault.data.Mp4Trimmer
+import app.locker.vault.data.VaultItem
 import app.locker.vault.data.VaultType
 import app.locker.vault.data.VideoTranscode
 import app.locker.vault.ui.LocalAppContainer
 import app.locker.vault.ui.components.DarkSystemBars
+import app.locker.vault.ui.components.MetadataPromptRequest
+import app.locker.vault.ui.components.ShareMetadataSheet
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -144,6 +157,37 @@ private fun Context.findHostActivity(): Activity? {
         current = current.baseContext
     }
     return current as? Activity
+}
+
+private fun shareVideoIntent(
+    context: Context,
+    item: VaultItem,
+    file: File,
+    view: Boolean
+) {
+    val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+    val intent = if (view) {
+        Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, item.mimeType.ifBlank { "video/*" })
+        }
+    } else {
+        Intent(Intent.ACTION_SEND).apply {
+            type = item.mimeType.ifBlank { "video/*" }
+            putExtra(Intent.EXTRA_STREAM, uri)
+        }
+    }
+    intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    runCatching {
+        context.startActivity(
+            if (view) intent else Intent.createChooser(intent, "Share decrypted copy")
+        )
+    }.onFailure {
+        android.widget.Toast.makeText(
+            context,
+            "No app can open this file",
+            android.widget.Toast.LENGTH_SHORT
+        ).show()
+    }
 }
 
 private enum class DragMode { UNDECIDED, HORIZONTAL, VERTICAL }
@@ -224,6 +268,8 @@ fun VideoPlayerScreen(
     var seekFeedback by remember { mutableStateOf<Pair<Int, Long>?>(null) }
     var showCompress by remember { mutableStateOf(false) }
     var showTrim by remember { mutableStateOf(false) }
+    var metadataPrompt by remember { mutableStateOf<MetadataPromptRequest?>(null) }
+    var pendingExportRemove by remember { mutableStateOf<Set<MetadataField>>(emptySet()) }
 
     var fullscreen by rememberSaveable { mutableStateOf(false) }
     var resumeOnResume by rememberSaveable { mutableStateOf(false) }
@@ -255,6 +301,184 @@ fun VideoPlayerScreen(
     var trimStart by remember { mutableFloatStateOf(0f) }
     var trimEnd by remember { mutableFloatStateOf(0f) }
     var replaceOriginal by remember { mutableStateOf(true) }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument(item?.mimeType?.ifBlank { "video/*" } ?: "video/*")
+    ) { uri ->
+        app.session.endExternalActivity()
+        val target = item
+        if (target == null) {
+            android.widget.Toast.makeText(
+                context,
+                "Video is no longer available",
+                android.widget.Toast.LENGTH_SHORT
+            ).show()
+            return@rememberLauncherForActivityResult
+        }
+        if (uri == null) return@rememberLauncherForActivityResult
+        val remove = pendingExportRemove
+        pendingExportRemove = emptySet()
+        scope.launch {
+            val ok = runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { output ->
+                    app.repository.exportShareCopy(target, remove, output)
+                } ?: false
+            }.getOrDefault(false)
+            android.widget.Toast.makeText(
+                context,
+                if (ok) "Decrypted copy exported" else "Could not export file",
+                android.widget.Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    fun performShare(target: VaultItem, remove: Set<MetadataField>) {
+        app.session.beginExternalActivity()
+        scope.launch {
+            val file = runCatching { app.repository.prepareShareCopy(target, remove) }.getOrNull()
+            if (file == null) {
+                app.session.endExternalActivity()
+                android.widget.Toast.makeText(
+                    context,
+                    "Could not prepare video",
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+                return@launch
+            }
+            shareVideoIntent(context, target, file, view = false)
+            delay(60_000)
+            app.session.endExternalActivity()
+        }
+    }
+
+    fun performOpen(target: VaultItem, remove: Set<MetadataField>) {
+        app.session.beginExternalActivity()
+        scope.launch {
+            val file = runCatching { app.repository.prepareShareCopy(target, remove) }.getOrNull()
+            if (file == null) {
+                app.session.endExternalActivity()
+                android.widget.Toast.makeText(
+                    context,
+                    "Could not open video",
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+                return@launch
+            }
+            shareVideoIntent(context, target, file, view = true)
+            delay(60_000)
+            app.session.endExternalActivity()
+        }
+    }
+
+    fun startShare(target: VaultItem) {
+        val kind = ShareMetadata.kindFor(target.mimeType, target.isImage, target.isVideo)
+        val prefs = app.preferences
+        val settings = prefs.settings.value
+        when {
+            kind != MediaKind.OTHER && ShareMetadata.asks(settings, kind) -> {
+                metadataPrompt = MetadataPromptRequest(
+                    kind = kind,
+                    initial = ShareMetadata.defaults(settings, kind),
+                    title = "Remove metadata before sharing?",
+                    confirmLabel = "Share",
+                    allowRemember = true
+                ) { fields, remember ->
+                    if (remember) ShareMetadata.remember(prefs, kind, fields)
+                    performShare(target, fields)
+                }
+            }
+            kind != MediaKind.OTHER -> performShare(target, ShareMetadata.defaults(settings, kind))
+            else -> performShare(target, emptySet())
+        }
+    }
+
+    fun startOpen(target: VaultItem) {
+        val kind = ShareMetadata.kindFor(target.mimeType, target.isImage, target.isVideo)
+        val prefs = app.preferences
+        val settings = prefs.settings.value
+        when {
+            kind != MediaKind.OTHER && ShareMetadata.asks(settings, kind) -> {
+                metadataPrompt = MetadataPromptRequest(
+                    kind = kind,
+                    initial = ShareMetadata.defaults(settings, kind),
+                    title = "Remove metadata before opening?",
+                    confirmLabel = "Open",
+                    allowRemember = true
+                ) { fields, remember ->
+                    if (remember) ShareMetadata.remember(prefs, kind, fields)
+                    performOpen(target, fields)
+                }
+            }
+            kind != MediaKind.OTHER -> performOpen(target, ShareMetadata.defaults(settings, kind))
+            else -> performOpen(target, emptySet())
+        }
+    }
+
+    fun startExport(target: VaultItem) {
+        val kind = ShareMetadata.kindFor(target.mimeType, target.isImage, target.isVideo)
+        val prefs = app.preferences
+        val settings = prefs.settings.value
+        fun launch(fields: Set<MetadataField>) {
+            pendingExportRemove = fields
+            app.session.beginExternalActivity()
+            exportLauncher.launch(target.fileName.ifBlank { "Locker video.mp4" })
+        }
+        when {
+            kind != MediaKind.OTHER && ShareMetadata.asks(settings, kind) -> {
+                metadataPrompt = MetadataPromptRequest(
+                    kind = kind,
+                    initial = ShareMetadata.defaults(settings, kind),
+                    title = "Remove metadata before exporting?",
+                    confirmLabel = "Export",
+                    allowRemember = true
+                ) { fields, remember ->
+                    if (remember) ShareMetadata.remember(prefs, kind, fields)
+                    launch(fields)
+                }
+            }
+            kind != MediaKind.OTHER -> launch(ShareMetadata.defaults(settings, kind))
+            else -> launch(emptySet())
+        }
+    }
+
+    fun startStripStored(target: VaultItem) {
+        val kind = ShareMetadata.kindFor(target.mimeType, target.isImage, target.isVideo)
+        if (kind == MediaKind.OTHER) return
+        metadataPrompt = MetadataPromptRequest(
+            kind = kind,
+            initial = ShareMetadata.allFields(kind),
+            title = "Remove metadata from this video?",
+            confirmLabel = "Remove",
+            allowRemember = false
+        ) { fields, _ ->
+            if (fields.isEmpty()) {
+                android.widget.Toast.makeText(
+                    context,
+                    "Choose at least one detail to remove",
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+            } else {
+                player?.pause()
+                scope.launch {
+                    val result = runCatching { app.repository.stripItemMetadata(target, fields) }
+                    result.onSuccess {
+                        reloadKey++
+                        android.widget.Toast.makeText(
+                            context,
+                            "Metadata removed",
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    }.onFailure {
+                        android.widget.Toast.makeText(
+                            context,
+                            it.message ?: "Could not remove metadata",
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            }
+        }
+    }
 
     val contentScale = when (scaleMode) {
         1 -> ContentScale.FillBounds
@@ -1325,6 +1549,22 @@ fun VideoPlayerScreen(
                 onLock = {
                     showMenu = false
                     controlsLocked = true
+                },
+                onShare = {
+                    showMenu = false
+                    item?.let { startShare(it) }
+                },
+                onExport = {
+                    showMenu = false
+                    item?.let { startExport(it) }
+                },
+                onOpenWith = {
+                    showMenu = false
+                    item?.let { startOpen(it) }
+                },
+                onRemoveMetadata = {
+                    showMenu = false
+                    item?.let { startStripStored(it) }
                 }
             )
         }
@@ -1436,6 +1676,10 @@ fun VideoPlayerScreen(
             }
         }
     }
+
+    metadataPrompt?.let { prompt ->
+        ShareMetadataSheet(request = prompt, onDismiss = { metadataPrompt = null })
+    }
 }
 
 @Composable
@@ -1497,7 +1741,11 @@ private fun PlayerMenuSheet(
     onTrim: () -> Unit,
     onSaveAudio: () -> Unit,
     onCompress: () -> Unit,
-    onLock: () -> Unit
+    onLock: () -> Unit,
+    onShare: () -> Unit,
+    onExport: () -> Unit,
+    onOpenWith: () -> Unit,
+    onRemoveMetadata: () -> Unit
 ) {
     val audioGroups = tracks?.groups?.filter { it.type == C.TRACK_TYPE_AUDIO }.orEmpty()
     val textGroups = tracks?.groups?.filter { it.type == C.TRACK_TYPE_TEXT }.orEmpty()
@@ -1582,6 +1830,13 @@ private fun PlayerMenuSheet(
         MenuAction(Icons.Rounded.Audiotrack, "Save audio track", onSaveAudio)
         MenuAction(Icons.Rounded.Compress, "Save a smaller copy", onCompress)
         MenuAction(Icons.Rounded.Lock, "Lock controls", onLock)
+
+        Spacer(Modifier.height(18.dp))
+        SectionLabel("Share & export")
+        MenuAction(Icons.Rounded.Share, "Share", onShare)
+        MenuAction(Icons.Rounded.Download, "Export a decrypted copy", onExport)
+        MenuAction(Icons.Rounded.OpenInNew, "Open with another app", onOpenWith)
+        MenuAction(Icons.Rounded.Tune, "Remove metadata", onRemoveMetadata)
     }
 }
 

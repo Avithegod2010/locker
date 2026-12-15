@@ -11,12 +11,15 @@ never a guess or an inference from code.
 | Item | Value |
 | --- | --- |
 | Version | 1.15.0 / versionCode 18 |
-| Source | `feat/phase7-encrypted-tools`, commit `a1d3e6d` |
-| Build | Public repo `release.yml` workflow_dispatch, run `49031485429` |
-| APK | `Locker-1.15.0-release.apk`, 59.2 MB |
-| APK SHA-256 | `03f923126d2ffb7cac7f32dfbc6388dee6bc958931d54c030ae400fa2bb27a7e` |
+| Source | `feat/issue-19-beta`, commit `9a24a96` |
+| Build | Public repo `release-candidate.yml` beta pipeline, run `49491216961` |
+| APK | `Locker-1.15.0-rc.apk`, 59.25 MB |
+| APK SHA-256 | `7f63bc6aeee3e9a9cf1b3a6eb06eaf3de695d1dd4756b0de8749de7e0150a029` |
 | Signing certificate | `96fb04402dbea1109402e6755e1b1187f393d632f0835d4a790b0ad083420867` |
-| Unit tests | Cloud run `49026421375`, `:app:testDebugUnitTest` BUILD SUCCESSFUL |
+| Unit tests | Run `49491216961`: `:app:testDebugUnitTest` passed in the RC pipeline |
+
+Previous build: `release.yml` run `49031485429`, commit `a1d3e6d`,
+APK SHA-256 `03f923126d2ffb7cac7f32dfbc6388dee6bc958931d54c030ae400fa2bb27a7e`.
 
 Nothing was tagged, released or published for this build.
 
@@ -61,6 +64,17 @@ second phone is available. Rows for other API levels are therefore untested, not
 | No plaintext `cache/share` during tools | SM-S942B | UNTESTED | release APK is not debuggable; the decrypt call is gone in code |
 | Lock the vault mid-tool | SM-S942B | UNTESTED | not run |
 | Corrupt chunk fails cleanly | SM-S942B | UNTESTED | covered by JVM tests, not re-run on device |
+
+## Issue #19 flows (1.15.0 RC)
+
+| Check | Environment | Result | Evidence |
+| --- | --- | --- | --- |
+| Plus sheet shows Folder and Import contacts | SM-S942B, portrait | PASS | Both rows in Save to Locker |
+| Import contacts from `.vcf` | SM-S942B | PASS | Two contacts created with phone/email/org/note |
+| Create folder from plus button | SM-S942B | PASS | `Issue19Folder` created and opened |
+| Add item from inside the folder | SM-S942B | PASS | `FolderNote` saved into `Issue19Folder` via the folder FAB |
+| Theme restored from backup | SM-S942B | UNTESTED | unit-tested only |
+| Autofill in a browser | SM-S942B | UNTESTED | unit-tested only |
 
 ## Video player
 

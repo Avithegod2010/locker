@@ -694,6 +694,7 @@ fun CollectionDetailScreen(
                 }
             }
         }
+        }
         FloatingActionButton(
             onClick = { showAddSheet = true },
             containerColor = MaterialTheme.colorScheme.primary,
@@ -708,7 +709,6 @@ fun CollectionDetailScreen(
                 Icons.Rounded.Add,
                 contentDescription = "Add to folder"
             )
-        }
         }
     }
 

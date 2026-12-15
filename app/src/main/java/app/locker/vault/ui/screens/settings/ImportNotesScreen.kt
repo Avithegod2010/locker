@@ -52,6 +52,14 @@ import java.io.InputStream
  */
 @Composable
 fun ImportNotesScreen(onBack: () -> Unit) {
+    SecureWindow()
+    SettingsScaffold(title = "Import notes", onBack = onBack) {
+        ImportNotesContent()
+    }
+}
+
+@Composable
+fun ImportNotesContent() {
     val app = LocalAppContainer.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -103,9 +111,8 @@ fun ImportNotesScreen(onBack: () -> Unit) {
         candidates.filter { NoteImport.importPreviewKey(it.title, it.body) in existingKeys }
     }
 
-    SecureWindow()
-    SettingsScaffold(title = "Import notes", onBack = onBack) {
-        Spacer(Modifier.height(18.dp))
+    Column(Modifier.fillMaxWidth()) {
+        Spacer(Modifier.height(8.dp))
         InfoBanner(
             icon = Icons.Rounded.Description,
             tint = BrandBlue,
@@ -303,6 +310,10 @@ private fun readNote(context: android.content.Context, uri: Uri): Result<NoteImp
                     }
                 }
         }
+        val extension = name.substringAfterLast('.', "").lowercase()
+        if (extension !in setOf("txt", "md", "markdown", "json")) {
+            error("Unsupported file type. Choose .txt, .md, .markdown or .json note files.")
+        }
         val text = context.contentResolver.openInputStream(uri)?.use { input: InputStream ->
             val out = java.io.ByteArrayOutputStream()
             val buffer = ByteArray(64 * 1024)
@@ -311,11 +322,12 @@ private fun readNote(context: android.content.Context, uri: Uri): Result<NoteImp
                 val count = input.read(buffer)
                 if (count <= 0) break
                 total += count
-                if (total > MAX_NOTE_FILE_BYTES) error("File is too large")
+                if (total > MAX_NOTE_FILE_BYTES) error("$name is too large to import (maximum 8 MB).")
                 out.write(buffer, 0, count)
             }
             String(out.toByteArray(), Charsets.UTF_8)
         } ?: error("Could not read $name")
+        if (text.isBlank()) error("$name is empty.")
         NoteImport.parse(name, text).also { parsed ->
             if (parsed.notes.isEmpty() && parsed.errors.isEmpty()) {
                 error("No notes found in $name")

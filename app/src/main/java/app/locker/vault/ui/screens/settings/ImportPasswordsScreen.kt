@@ -64,12 +64,19 @@ import kotlinx.coroutines.withContext
  */
 @Composable
 fun ImportPasswordsScreen(onBack: () -> Unit) {
+    SecureWindow()
+    SettingsScaffold(title = "Import passwords", onBack = onBack) {
+        ImportPasswordsContent()
+    }
+}
+
+@Composable
+fun ImportPasswordsContent() {
     val app = LocalAppContainer.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val collections by app.repository.collections.collectAsStateWithLifecycle()
     val items by app.repository.items.collectAsStateWithLifecycle()
-    SecureWindow()
 
     var fileName by remember { mutableStateOf<String?>(null) }
     var parsed by remember { mutableStateOf<PasswordImport.Parsed?>(null) }
@@ -123,9 +130,7 @@ fun ImportPasswordsScreen(onBack: () -> Unit) {
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    val bytes = context.contentResolver.openInputStream(uri)?.use {
-                        it.readBytes()
-                    } ?: ByteArray(0)
+                    val bytes = readLimitedBytes(context, uri, PasswordImport.MAX_FILE_BYTES)
                     PasswordImport.parseBytes(bytes) to uri.displayName(context)
                 }
             }
@@ -150,9 +155,7 @@ fun ImportPasswordsScreen(onBack: () -> Unit) {
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    val bytes = context.contentResolver.openInputStream(uri)?.use {
-                        it.readBytes()
-                    } ?: ByteArray(0)
+                    val bytes = readLimitedBytes(context, uri, 8L * 1024 * 1024)
                     val bitmap = decodeSampledBitmap(bytes, 1600, 1600)
                         ?: throw PasswordImport.Unrecognized("The selected image could not be read.")
                     val content = decodeQrCode(bitmap)
@@ -192,9 +195,7 @@ fun ImportPasswordsScreen(onBack: () -> Unit) {
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    val bytes = context.contentResolver.openInputStream(uri)?.use {
-                        it.readBytes()
-                    } ?: ByteArray(0)
+                    val bytes = readLimitedBytes(context, uri, 8L * 1024 * 1024)
                     val bitmap = decodeSampledBitmap(bytes, 1600, 1600)
                         ?: throw PasswordImport.Unrecognized("The selected image could not be read.")
                     val content = decodeQrCode(bitmap)
@@ -316,13 +317,13 @@ fun ImportPasswordsScreen(onBack: () -> Unit) {
         }
     }
 
-    SettingsScaffold(title = "Import passwords", onBack = onBack) {
+    Column(Modifier.fillMaxWidth()) {
         Spacer(Modifier.height(8.dp))
         InfoBanner(
             icon = Icons.Rounded.Security,
             tint = BrandBlue,
             title = "Fully offline import",
-            text = "Pick a CSV, Bitwarden JSON, KeePass XML, 1Password .1pux, or a Dashlane ZIP. You can also import TOTP accounts from a QR screenshot. Everything is parsed on this device; nothing is uploaded, and you can untick anything before it is encrypted into the vault."
+            text = "Supported files: CSV, Bitwarden JSON, KeePass XML, 1Password .1pux, or a Dashlane ZIP up to 16 MB. You can also import TOTP accounts from a QR screenshot. Everything is parsed on this device; nothing is uploaded, and you can untick anything before it is encrypted into the vault."
         )
         Spacer(Modifier.height(8.dp))
 
@@ -582,6 +583,26 @@ private fun ImportPreviewRow(
                 )
             }
         }
+    }
+}
+
+private fun readLimitedBytes(context: android.content.Context, uri: Uri, maxBytes: Long): ByteArray {
+    val input = context.contentResolver.openInputStream(uri)
+        ?: throw PasswordImport.Unrecognized("The file could not be read.")
+    return input.use { stream ->
+        val out = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(64 * 1024)
+        var total = 0L
+        while (true) {
+            val count = stream.read(buffer)
+            if (count <= 0) break
+            total += count
+            if (total > maxBytes) {
+                throw PasswordImport.Unrecognized("The selected file is too large to import safely.")
+            }
+            out.write(buffer, 0, count)
+        }
+        out.toByteArray()
     }
 }
 

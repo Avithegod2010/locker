@@ -19,6 +19,20 @@ data class ImportedContact(
 object ContactImport {
     const val MAX_CONTACTS = 500
     const val MAX_TEXT_CHARS = 2_000_000
+    const val MAX_FILE_BYTES = 4 * 1024 * 1024
+
+    /** Only vCard files are imported; other formats are rejected with a clear message. */
+    fun isSupportedFileName(fileName: String): Boolean {
+        val extension = fileName.substringAfterLast('.', "").lowercase(Locale.ROOT)
+        return extension == "vcf" || extension == "vcard"
+    }
+
+    /** Stable identity for duplicate detection against contacts already in the vault. */
+    fun previewKey(contact: ImportedContact): String =
+        (contact.name.trim() + "|" + contact.contact.trim()).lowercase(Locale.ROOT)
+
+    fun previewKey(name: String, contact: String): String =
+        (name.trim() + "|" + contact.trim()).lowercase(Locale.ROOT)
 
     fun parse(text: String): List<ImportedContact> {
         if (text.isBlank()) return emptyList()

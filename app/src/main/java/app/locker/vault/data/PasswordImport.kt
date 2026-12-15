@@ -14,6 +14,7 @@ import java.util.zip.ZipInputStream
  */
 object PasswordImport {
     const val GENERIC_PROVIDER = "Generic export"
+    const val MAX_FILE_BYTES = 16 * 1024 * 1024
 
     data class Row(
         val title: String,
@@ -35,7 +36,13 @@ object PasswordImport {
     class Unrecognized(val reason: String) : Exception(reason)
 
     /** Parses CSV, Bitwarden JSON, KeePass XML, 1Password .1pux, or a ZIP with a CSV inside. */
-    fun parseBytes(bytes: ByteArray): Parsed {
+    fun parseBytes(bytes: ByteArray, maxBytes: Int = MAX_FILE_BYTES): Parsed {
+        if (bytes.isEmpty()) throw Unrecognized("The file is empty.")
+        if (bytes.size > maxBytes) {
+            throw Unrecognized(
+                "The file is too large to import (maximum ${maxBytes / (1024 * 1024)} MB)."
+            )
+        }
         if (bytes.size >= 4 &&
             bytes[0] == 0x50.toByte() &&
             bytes[1] == 0x4B.toByte()
@@ -64,13 +71,13 @@ object PasswordImport {
             while (entry != null) {
                 val name = entry.name
                 if (name == "export.data" || name.endsWith(".data")) {
-                    val text = zip.readBytes().toString(Charsets.UTF_8)
+                    val text = readEntryText(zip, MAX_FILE_BYTES)
                     if (text.trimStart().startsWith("{")) {
                         return parse1PuxText(text)
                     }
                 }
                 if (csvText == null && name.endsWith(".csv", ignoreCase = true)) {
-                    csvText = zip.readBytes().toString(Charsets.UTF_8)
+                    csvText = readEntryText(zip, MAX_FILE_BYTES)
                     csvName = name
                 }
                 entry = zip.nextEntry
@@ -89,6 +96,22 @@ object PasswordImport {
             "ZIP archive (CSV)"
         }
         return parsed.copy(provider = provider)
+    }
+
+    private fun readEntryText(zip: ZipInputStream, maxBytes: Int): String {
+        val out = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(64 * 1024)
+        var total = 0
+        while (true) {
+            val count = zip.read(buffer)
+            if (count <= 0) break
+            total += count
+            if (total > maxBytes) {
+                throw Unrecognized("The export is too large to import safely.")
+            }
+            out.write(buffer, 0, count)
+        }
+        return out.toByteArray().toString(Charsets.UTF_8)
     }
 
     private fun parseBitwardenJson(text: String): Parsed {

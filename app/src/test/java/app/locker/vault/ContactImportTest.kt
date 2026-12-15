@@ -98,4 +98,21 @@ class ContactImportTest {
         assertTrue(ContactImport.parse("hello world\nnot a contact").isEmpty())
         assertTrue(ContactImport.parse("").isEmpty())
     }
+
+    @Test
+    fun `only vcf and vcard file names are accepted`() {
+        assertTrue(ContactImport.isSupportedFileName("contacts.vcf"))
+        assertTrue(ContactImport.isSupportedFileName("EXPORT.VCARD"))
+        assertTrue(!ContactImport.isSupportedFileName("contacts.csv"))
+        assertTrue(!ContactImport.isSupportedFileName("contacts.vcf.txt"))
+        assertTrue(!ContactImport.isSupportedFileName("vcf"))
+    }
+
+    @Test
+    fun `preview key normalises name and contact for duplicates`() {
+        val a = app.locker.vault.core.ImportedContact(" Asha Rao ", "", " +91 90000 ", "")
+        val b = app.locker.vault.core.ImportedContact("asha rao", "", "+91 90000", "")
+        assertEquals(ContactImport.previewKey(a), ContactImport.previewKey(b))
+        assertTrue(ContactImport.previewKey(a) != ContactImport.previewKey("Asha Rao", "other"))
+    }
 }

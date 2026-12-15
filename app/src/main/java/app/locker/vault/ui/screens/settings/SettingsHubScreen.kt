@@ -18,6 +18,7 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.NoteAdd
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Search
@@ -118,21 +119,15 @@ private val settingsEntries = listOf(
     ),
     SettingsEntry(
         section = "Data",
-        title = "Import passwords",
-        subtitle = "Bring logins in from CSV or a password manager.",
-        icon = Icons.Rounded.NoteAdd,
+        title = "Import",
+        subtitle = "Contacts, notes and passwords in separate tabs, with preview.",
+        icon = Icons.Rounded.UploadFile,
         tint = BrandMint,
-        keywords = listOf("import", "csv", "bitwarden", "1password", "lastpass", "chrome", "logins"),
-        route = Routes.IMPORT_PASSWORDS
-    ),
-    SettingsEntry(
-        section = "Data",
-        title = "Import notes",
-        subtitle = "TXT, Markdown or JSON notes, with a preview.",
-        icon = Icons.Rounded.Description,
-        tint = BrandBlue,
-        keywords = listOf("import", "notes", "markdown", "txt", "json", "files"),
-        route = Routes.IMPORT_NOTES
+        keywords = listOf(
+            "import", "contacts", "vcf", "vcard", "notes", "markdown", "txt", "json",
+            "passwords", "csv", "bitwarden", "1password", "lastpass", "chrome", "logins"
+        ),
+        route = Routes.IMPORT
     ),
     SettingsEntry(
         section = "App",
@@ -274,6 +269,14 @@ private val settingShortcuts = listOf(
         listOf("theme", "custom", "create", "color", "colour", "palette")
     ),
     SettingShortcut(
+        "Chrome autofill", "Security - Privacy", Routes.SECURITY_PRIVACY,
+        listOf("autofill", "chrome", "password manager", "fill", "logins")
+    ),
+    SettingShortcut(
+        "Import contacts, notes and passwords", "Import", Routes.IMPORT,
+        listOf("import", "contacts", "vcf", "notes", "passwords", "csv", "json")
+    ),
+    SettingShortcut(
         "Back up now", "Backup & restore", Routes.BACKUP,
         listOf("backup", "now", "archive", "export")
     ),
@@ -307,6 +310,7 @@ fun SettingsHubScreen(
     onOpenGeneral: () -> Unit,
     onOpenBackup: () -> Unit,
     onOpenAbout: () -> Unit,
+    onOpenImport: () -> Unit = {},
     onOpenPasswordHealth: () -> Unit = {},
     onOpenImportPasswords: () -> Unit = {},
     onOpenImportNotes: () -> Unit = {},
@@ -326,6 +330,7 @@ fun SettingsHubScreen(
             Routes.APPEARANCE -> onOpenAppearance()
             Routes.GENERAL -> onOpenGeneral()
             Routes.BACKUP -> onOpenBackup()
+            Routes.IMPORT -> onOpenImport()
             Routes.PASSWORD_HEALTH -> onOpenPasswordHealth()
             Routes.IMPORT_PASSWORDS -> onOpenImportPasswords()
             Routes.IMPORT_NOTES -> onOpenImportNotes()

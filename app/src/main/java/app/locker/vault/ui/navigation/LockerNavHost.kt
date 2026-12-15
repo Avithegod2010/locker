@@ -37,6 +37,7 @@ import app.locker.vault.ui.screens.settings.BackupScreen
 import app.locker.vault.ui.screens.settings.CommunitySupportScreen
 import app.locker.vault.ui.screens.settings.DiagnosticsScreen
 import app.locker.vault.ui.screens.settings.GeneralSettingsScreen
+import app.locker.vault.ui.screens.settings.ImportHubScreen
 import app.locker.vault.ui.screens.settings.ImportNotesScreen
 import app.locker.vault.ui.screens.settings.ImportPasswordsScreen
 import app.locker.vault.ui.screens.settings.PasswordHealthScreen
@@ -139,6 +140,7 @@ fun LockerNavHost() {
                 onOpenBackup = { navController.navigate(Routes.BACKUP) { launchSingleTop = true } },
                 onOpenAbout = { navController.navigate(Routes.ABOUT) { launchSingleTop = true } },
                 onOpenPasswordHealth = { navController.navigate(Routes.PASSWORD_HEALTH) },
+                onOpenImport = { navController.navigate(Routes.IMPORT) },
                 onOpenImportPasswords = { navController.navigate(Routes.IMPORT_PASSWORDS) },
                 onOpenImportNotes = { navController.navigate(Routes.IMPORT_NOTES) },
                 onOpenRoute = { route -> navController.navigate(route) }
@@ -204,6 +206,9 @@ fun LockerNavHost() {
                 onBack = { navController.popBackStack() },
                 onOpenItem = { navController.navigate(Routes.item(it.id)) }
             )
+        }
+        composable(Routes.IMPORT) {
+            ImportHubScreen(onBack = { navController.popBackStack() })
         }
         composable(Routes.IMPORT_PASSWORDS) {
             ImportPasswordsScreen(onBack = { navController.popBackStack() })

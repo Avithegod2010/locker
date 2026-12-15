@@ -642,7 +642,7 @@ fun HomeScreen(navController: NavController) {
                     AddKind.VOICE -> navController.navigate(Routes.RECORDER)
                     AddKind.SCAN -> navController.navigate(Routes.SCANNER)
                     AddKind.CONTACT -> navController.navigate(Routes.LEGACY_NEW)
-                    AddKind.CONTACT_IMPORT -> navController.navigate(Routes.LEGACY_IMPORT)
+                    AddKind.CONTACT_IMPORT -> navController.navigate(Routes.IMPORT)
                     AddKind.FOLDER -> showCreateCollection = true
                 }
             }

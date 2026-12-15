@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Sell
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.Icon
@@ -160,6 +161,7 @@ fun DrawerContent(
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 DrawerRow(Icons.Rounded.Person, "Account", { onNavigate(Routes.ACCOUNT) })
+                DrawerRow(Icons.Rounded.UploadFile, "Import", { onNavigate(Routes.IMPORT) })
                 DrawerRow(Icons.Rounded.Sell, "Tags", { onNavigate(Routes.TAGS) })
                 DrawerRow(Icons.Rounded.Archive, "Archive", { onNavigate(Routes.ARCHIVE) })
                 DrawerRow(Icons.Rounded.PhotoLibrary, "Photos", { onNavigate(Routes.GALLERY) })

@@ -29,6 +29,7 @@ object Routes {
     const val UPDATER = "updater"
     const val BACKUP = "backup"
     const val PASSWORD_HEALTH = "password-health"
+    const val IMPORT = "import"
     const val IMPORT_PASSWORDS = "import-passwords"
     const val IMPORT_NOTES = "import-notes"
     const val DIAGNOSTICS = "diagnostics"

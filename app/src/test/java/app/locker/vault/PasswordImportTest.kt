@@ -100,4 +100,20 @@ class PasswordImportTest {
             PasswordImport.parse("name,url,username\nExample,https://e.x,user")
         }
     }
+
+    @Test
+    fun `empty file is rejected clearly`() {
+        val error = assertThrows(PasswordImport.Unrecognized::class.java) {
+            PasswordImport.parseBytes(ByteArray(0))
+        }
+        assertTrue(error.message.orEmpty().contains("empty", ignoreCase = true))
+    }
+
+    @Test
+    fun `oversized file is rejected clearly before parsing`() {
+        val error = assertThrows(PasswordImport.Unrecognized::class.java) {
+            PasswordImport.parseBytes("name,url,username,password\na,b,c,d".toByteArray(), maxBytes = 4)
+        }
+        assertTrue(error.message.orEmpty().contains("too large", ignoreCase = true))
+    }
 }

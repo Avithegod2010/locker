@@ -104,7 +104,35 @@ object BackupArchive {
         MISSING_THUMBNAIL,
         FILE_BEFORE_METADATA,
         FILE_WITHOUT_ITEM,
-        LIMIT_EXCEEDED
+        LIMIT_EXCEEDED;
+
+        /** Short user-facing explanation containing no backup contents or secrets. */
+        fun userMessage(): String = when (this) {
+            UNREADABLE_HEADER -> "The backup is empty or its header could not be read"
+            BAD_MAGIC -> "This is not a Locker backup"
+            UNSUPPORTED_FORMAT -> "This backup was made by an unsupported Locker version"
+            UNSUPPORTED_KDF -> "This backup uses an unsupported key-derivation version"
+            MALFORMED_HEADER -> "The backup header is damaged"
+            WRONG_PASSWORD -> "Incorrect backup password"
+            DAMAGED_MANIFEST -> "The backup manifest is damaged"
+            MANIFEST_COUNT_MISMATCH, MANIFEST_SIZE_MISMATCH ->
+                "The backup manifest does not match its contents"
+            INVALID_RECORD_TYPE, INVALID_RECORD_ID, MALFORMED_RECORD_LENGTH,
+            MALFORMED_RECORD_CHUNK -> "The backup is damaged or corrupted"
+            DUPLICATE_ID -> "The backup contains duplicate records"
+            RECORD_AUTHENTICATION_FAILED ->
+                "A record failed authentication; the backup was altered or is damaged"
+            UNEXPECTED_END_OF_FILE, CHECKSUM_MISMATCH, MISSING_END_RECORD ->
+                "The backup is truncated or damaged"
+            BAD_ITEM_PAYLOAD -> "An item in the backup could not be authenticated"
+            UNKNOWN_COLLECTION_REFERENCE, UNKNOWN_PARENT_ITEM ->
+                "The backup references records that are missing"
+            MISSING_FILE_BODY, MISSING_THUMBNAIL ->
+                "A file attached to an item is missing from the backup"
+            FILE_BEFORE_METADATA, FILE_WITHOUT_ITEM ->
+                "The backup contains an invalid file record"
+            LIMIT_EXCEEDED -> "The backup exceeds this device's safe restore limits"
+        }
     }
 
     data class VerificationReport(

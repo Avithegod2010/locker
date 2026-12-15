@@ -22,6 +22,36 @@ enum class RestorePhase(val value: String) {
     }
 }
 
+enum class RestoreRecoveryAction {
+    CLEAN_STAGING,
+    DELETE_STAGING,
+    DISCARD_FRESH_INSTALL,
+    RESTORE_DB_BACKUP,
+    RESTORE_FILE_BACKUP
+}
+
+/** Pure decision table for recovering from an interrupted or failed restore. */
+object RestoreRecovery {
+    fun actionFor(journal: RestoreJournal?): RestoreRecoveryAction = when {
+        journal == null -> RestoreRecoveryAction.CLEAN_STAGING
+        !journal.needsRecovery -> RestoreRecoveryAction.DELETE_STAGING
+        journal.operation == "fresh_install" -> RestoreRecoveryAction.DISCARD_FRESH_INSTALL
+        journal.phase == RestorePhase.STAGED -> RestoreRecoveryAction.DELETE_STAGING
+        journal.phase == RestorePhase.DB_SWAPPED -> RestoreRecoveryAction.RESTORE_DB_BACKUP
+        journal.phase == RestorePhase.FILES_SWAPPED -> RestoreRecoveryAction.RESTORE_FILE_BACKUP
+        else -> RestoreRecoveryAction.DELETE_STAGING
+    }
+}
+
+/**
+ * A coroutine cancellation is not a failed restore. Treating it as one is what caused fresh
+ * installs to roll back and return to the welcome screen when the screen left composition.
+ */
+object RestoreFailurePolicy {
+    fun shouldDiscardFreshInstall(failure: Throwable): Boolean =
+        failure !is kotlinx.coroutines.CancellationException
+}
+
 data class RestoreJournal(
     val version: Int,
     val operation: String,

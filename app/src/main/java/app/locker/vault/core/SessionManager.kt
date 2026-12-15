@@ -131,9 +131,11 @@ class SessionManager(
     }
 
     /**
-     * Enters the unlocked state for a vault whose key material was just adopted from a verified
-     * backup. Used only by the fresh-install restore flow: the master key is the one that was
-     * wrapped inside the archive, never a newly generated one.
+     * Installs the master key and pending recovery code for a vault whose key material was just
+     * adopted from a verified backup, without changing the visible session state yet. The
+     * restore flow finishes writing the database and files, marches the journal forward, and
+     * only then calls [enterRestoredVaultRecovery]. Keeping the state at SETUP until the commit
+     * is complete means a failed restore stays on the restore screen and shows its error.
      */
     fun adoptRestoredVault(masterKey: ByteArray, recoveryCode: String): UnlockResult {
         if (masterKey.size != Crypto.MASTER_KEY_BYTES) {
@@ -146,6 +148,17 @@ class SessionManager(
         failedAttempts = 0
         preferences.setFailedAttempts(0, failureScope)
         _pendingRecoveryCode.value = recoveryCode
+        return UnlockResult.Success
+    }
+
+    /**
+     * Switches a freshly restored vault to recovery-code confirmation once its data is fully in
+     * place. Only valid immediately after [adoptRestoredVault].
+     */
+    fun enterRestoredVaultRecovery(): UnlockResult {
+        if (masterKey == null || _pendingRecoveryCode.value == null) {
+            return UnlockResult.Failure("Restored vault is not ready")
+        }
         _state.value = SessionState.RECOVERY
         return UnlockResult.Success
     }

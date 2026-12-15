@@ -93,7 +93,11 @@ fun RestoreVaultScreen(onBack: () -> Unit) {
             password.fill('\u0000')
             result.onSuccess { value ->
                 report = value
-                error = if (value.isHealthy) null else "This backup failed verification. Do not restore it."
+                error = if (value.isHealthy) null else {
+                    "This backup failed verification: " +
+                        (value.issues.firstOrNull()?.userMessage() ?: "the archive is damaged") +
+                        ". Do not restore it."
+                }
             }.onFailure { t ->
                 error = t.message ?: "Could not read this backup"
             }
@@ -118,20 +122,26 @@ fun RestoreVaultScreen(onBack: () -> Unit) {
                     busy = false
                     return
                 }
-                scope.launch {
+                // Run on the application scope, not the composition scope: a successful restore
+                // switches the session to recovery-code setup, which disposes this screen. The
+                // restore must survive that disposal and show any real failure on this screen.
+                app.appScope.launch {
                     val backup = backupPassword.toCharArray()
                     val fresh = newPassword.toCharArray()
-                    val result = app.restoreCoordinator.restore(
-                        RestoreRequest(
-                            selected,
-                            backup,
-                            RestoreKind.FRESH_INSTALL,
-                            fresh,
-                            applyDevicePreferences = applySecurityPreferences
+                    val result = try {
+                        app.restoreCoordinator.restore(
+                            RestoreRequest(
+                                selected,
+                                backup,
+                                RestoreKind.FRESH_INSTALL,
+                                fresh,
+                                applyDevicePreferences = applySecurityPreferences
+                            )
                         )
-                    )
-                    backup.fill('\u0000')
-                    fresh.fill('\u0000')
+                    } finally {
+                        backup.fill('\u0000')
+                        fresh.fill('\u0000')
+                    }
                     result.onFailure { t -> error = t.message ?: "Restoration failed" }
                     // On success the session enters recovery-code setup and this screen is replaced.
                     busy = false

@@ -676,9 +676,10 @@ fun BackupScreen(onBack: () -> Unit) {
             description = "Enter the password used when this .locker file was created.",
             password = restorePassword,
             confirm = null,
-            onPassword = { restorePassword = it },
+            error = error,
+            onPassword = { restorePassword = it; error = null },
             onConfirm = {},
-            onDismiss = { showRestorePassword = false; restoreUri = null },
+            onDismiss = { if (progress == null) { showRestorePassword = false; restoreUri = null; error = null } },
             onContinue = {
                 val uri = restoreUri
                 if (uri == null) return@BackupPasswordDialog
@@ -1093,6 +1094,7 @@ private fun BackupPasswordDialog(
     description: String,
     password: String,
     confirm: String?,
+    error: String? = null,
     onPassword: (String) -> Unit,
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit,
@@ -1137,6 +1139,14 @@ private fun BackupPasswordDialog(
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         visualTransformation = PasswordVisualTransformation(),
                         isSensitive = true
+                    )
+                }
+                if (!error.isNullOrBlank()) {
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        error ?: "",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
                     )
                 }
             }

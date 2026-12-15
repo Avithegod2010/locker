@@ -6,10 +6,15 @@ import app.locker.vault.core.AppPreferences
 import app.locker.vault.core.Crypto
 import app.locker.vault.core.KeyMaterialStore
 import app.locker.vault.core.SettingsBackup
+import app.locker.vault.core.RestoreFailurePolicy
 import app.locker.vault.core.RestoreJournal
 import app.locker.vault.core.RestorePhase
+import app.locker.vault.core.RestoreRecovery
+import app.locker.vault.core.RestoreRecoveryAction
 import app.locker.vault.core.SessionManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -85,8 +90,11 @@ class RestoreCoordinator(
 
     suspend fun restore(request: RestoreRequest): Result<RestoreResult> =
         operationMutex.withLock {
-            withContext(Dispatchers.IO) {
-                runCatching {
+            // The restore is a user-confirmed commit. It must not be cancelled by the screen
+            // that launched it leaving composition (which previously rolled the whole fresh
+            // restore back and returned the user to the welcome screen).
+            withContext(NonCancellable + Dispatchers.IO) {
+                try {
                     recoverIfNeeded()
                     prepareStaging()
                     // Copy once, then verify and extract from that same local file. A content
@@ -102,7 +110,11 @@ class RestoreCoordinator(
                     val report = java.io.FileInputStream(sourceCopy).use { stream ->
                         val value = BackupArchive.verify(stream, request.backupPassword)
                         if (!value.isHealthy) {
-                            error("Backup verification failed: ${messageFor(value.issues.first())}")
+                            val issue = value.issues.firstOrNull()
+                            error(
+                                "Backup verification failed: " +
+                                    (issue?.userMessage() ?: "the archive is damaged")
+                            )
                         }
                         value
                     }
@@ -121,7 +133,7 @@ class RestoreCoordinator(
                     writeJournal(operation, RestorePhase.STAGED)
 
                     val extracted = extract(sourceCopy, request.backupPassword, request.kind)
-                    when (request.kind) {
+                    val restored = when (request.kind) {
                         RestoreKind.FRESH_INSTALL -> restoreFresh(
                             extracted,
                             request.newVaultPassword
@@ -130,13 +142,19 @@ class RestoreCoordinator(
                         )
                         else -> restoreSameVault(extracted, request.kind, request.applyDevicePreferences)
                     }
-                }.onFailure { t ->
+                    Result.success(restored)
+                } catch (t: Throwable) {
                     // The caller sees a clear error; sensitive state is cleaned up below only
-                    // when no original vault was at risk. A same-vault failure keeps the journal
-                    // so the next launch can finish or reverse the swap.
-                    if (request.kind == RestoreKind.FRESH_INSTALL) {
-                        runCatching { discardFreshInstall() }
+                    // when no original vault was at risk. A cancelled coroutine is not a restore
+                    // failure and must never delete a freshly adopted vault.
+                    if (request.kind == RestoreKind.FRESH_INSTALL &&
+                        RestoreFailurePolicy.shouldDiscardFreshInstall(t)
+                    ) {
+                        if (t is CancellationException) throw t
+                        withContext(NonCancellable) { runCatching { discardFreshInstall() } }
                     }
+                    if (t is CancellationException) throw t
+                    Result.failure(t)
                 }
             }
         }
@@ -147,23 +165,17 @@ class RestoreCoordinator(
      */
     suspend fun recoverIfNeeded(): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val journal = journalFile.takeIf { it.exists() }?.readText()?.let(RestoreJournal::fromJson)
-            if (journal == null) {
-                deleteRecursively(staging)
-                return@runCatching
-            }
-            if (!journal.needsRecovery) {
-                deleteRecursively(staging)
-                return@runCatching
-            }
-            if (journal.operation == "fresh_install") {
-                // No pre-existing user data can be lost here: a fresh install starts empty.
-                discardFreshInstall()
-                return@runCatching
-            }
-            when (journal.phase) {
-                RestorePhase.STAGED -> deleteRecursively(staging) // nothing was mutated yet
-                RestorePhase.DB_SWAPPED -> {
+            val journal = if (journalFile.exists()) {
+                runCatching { journalFile.readText() }.getOrNull()?.let(RestoreJournal::fromJson)
+            } else null
+            when (RestoreRecovery.actionFor(journal)) {
+                RestoreRecoveryAction.CLEAN_STAGING -> deleteRecursively(staging)
+                RestoreRecoveryAction.DELETE_STAGING -> deleteRecursively(staging)
+                RestoreRecoveryAction.DISCARD_FRESH_INSTALL -> {
+                    // No pre-existing user data can be lost here: a fresh install starts empty.
+                    discardFreshInstall()
+                }
+                RestoreRecoveryAction.RESTORE_DB_BACKUP -> {
                     if (backupDb.exists()) {
                         db.closeDatabase()
                         db.databaseFile().delete()
@@ -172,7 +184,7 @@ class RestoreCoordinator(
                     deleteRecursively(staging)
                     repository.refresh()
                 }
-                RestorePhase.FILES_SWAPPED -> {
+                RestoreRecoveryAction.RESTORE_FILE_BACKUP -> {
                     if (backupFiles.exists()) {
                         deleteRecursively(files.vaultDirectory())
                         files.vaultDirectory().mkdirs()
@@ -181,7 +193,6 @@ class RestoreCoordinator(
                     deleteRecursively(staging)
                     repository.refresh()
                 }
-                RestorePhase.COMMITTED -> deleteRecursively(staging)
             }
         }
     }
@@ -313,11 +324,6 @@ class RestoreCoordinator(
         }
         check(newPassword.size >= 10) { "Use at least 10 characters for the restored vault password" }
 
-        val recoveryCode = keyMaterialStore.adoptMasterKey(extracted.masterKey, newPassword)
-        newPassword.fill('\u0000')
-        val adopted = session.adoptRestoredVault(extracted.masterKey, recoveryCode)
-        check(adopted is app.locker.vault.core.UnlockResult.Success) { "Could not open the restored vault" }
-
         advanceJournal(RestorePhase.DB_SWAPPED)
         db.clearAll()
         extracted.items.forEach(db::insertItemRow)
@@ -328,12 +334,22 @@ class RestoreCoordinator(
         advanceJournal(RestorePhase.FILES_SWAPPED)
         files.wipeAll()
         installStagedFiles(extracted)
-        repository.refresh()
         val restoredSettings = SettingsBackup.apply(
             preferences, extracted.settings, applyDevicePreferences
         )
+
+        val recoveryCode = keyMaterialStore.adoptMasterKey(extracted.masterKey, newPassword)
+        newPassword.fill('\u0000')
+        val adopted = session.adoptRestoredVault(extracted.masterKey, recoveryCode)
+        check(adopted is app.locker.vault.core.UnlockResult.Success) { "Could not open the restored vault" }
+        repository.refresh()
         advanceJournal(RestorePhase.COMMITTED)
         deleteRecursively(staging)
+
+        // Publish the recovery-code screen only after every byte is committed. If anything
+        // above failed, the session stays at SETUP and the restore screen shows the error.
+        val entered = session.enterRestoredVaultRecovery()
+        check(entered is app.locker.vault.core.UnlockResult.Success) { "Could not open the restored vault" }
         return RestoreResult(
             itemsRestored = extracted.items.size,
             collectionsRestored = extracted.collections.size,
@@ -464,19 +480,6 @@ class RestoreCoordinator(
             deleteRecursively(staging)
             repository.clearInMemory()
         }
-    }
-
-    private fun messageFor(issue: BackupArchive.Issue): String = when (issue) {
-        BackupArchive.Issue.WRONG_PASSWORD -> "Incorrect backup password"
-        BackupArchive.Issue.BAD_MAGIC -> "This is not a Locker backup"
-        BackupArchive.Issue.UNSUPPORTED_FORMAT -> "This backup was made by an unsupported Locker version"
-        BackupArchive.Issue.UNSUPPORTED_KDF -> "This backup uses an unsupported key-derivation version"
-        BackupArchive.Issue.CHECKSUM_MISMATCH,
-        BackupArchive.Issue.UNEXPECTED_END_OF_FILE,
-        BackupArchive.Issue.MISSING_END_RECORD -> "The backup is truncated or damaged"
-        BackupArchive.Issue.RECORD_AUTHENTICATION_FAILED -> "A record failed authentication; the backup was altered"
-        BackupArchive.Issue.LIMIT_EXCEEDED -> "The backup exceeds this device's safe restore limits"
-        else -> "The backup failed integrity checks"
     }
 
     private fun safeId(id: String): String = id.replace(Regex("[^A-Za-z0-9_-]"), "_")

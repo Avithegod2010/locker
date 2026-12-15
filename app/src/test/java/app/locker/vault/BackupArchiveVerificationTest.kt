@@ -250,4 +250,39 @@ class BackupArchiveVerificationTest {
         assertFalse(report.isHealthy)
         assertTrue(report.issues.contains(BackupArchive.Issue.LIMIT_EXCEEDED))
     }
+
+    @Test
+    fun successfulRestoreFixtureVerifiesEveryRecordAndKeepsLegacyShape() {
+        // The fixture is the v1 archive shape (no settings record), matching backups created
+        // before portable settings existed. Full verification decrypts every item and file.
+        val archive = build()
+        val report = verify(archive)
+        assertTrue(report.issues.toString(), report.isHealthy)
+        assertEquals(2, report.itemCount)
+        assertEquals(32L, report.totalBytes)
+        assertEquals(1_700_000_000_000L, report.createdAt)
+    }
+
+    @Test
+    fun wrongPasswordReportsClearNonSecretMessage() {
+        val report = BackupArchive.verify(
+            ByteArrayInputStream(build()), "another wrong password".toCharArray()
+        )
+        assertFalse(report.isHealthy)
+        val issue = report.issues.first()
+        assertEquals(BackupArchive.Issue.WRONG_PASSWORD, issue)
+        assertEquals("Incorrect backup password", issue.userMessage())
+    }
+
+    @Test
+    fun corruptedBackupReportsClearNonSecretMessage() {
+        val report = verify(build(FixtureOptions(truncateBytes = 64)))
+        assertFalse(report.isHealthy)
+        assertTrue(report.issues.isNotEmpty())
+        val message = report.issues.first().userMessage()
+        assertTrue(message.isNotBlank())
+        assertFalse(message.contains("item-1"))
+        assertFalse(message.contains("password", ignoreCase = true) &&
+            !message.equals("Incorrect backup password", ignoreCase = true))
+    }
 }

@@ -240,7 +240,11 @@ class AppContainer(context: Context) {
             if (preferences.pendingMainAttempt()) {
                 mainSpace.session.registerQuietFailure { preferences.setPendingMainAttempt(false) }
             }
-            runCatching { mainSpace.restoreCoordinator.recoverIfNeeded() }
+            // Hold the restore lock so startup recovery cannot race a restore the user has
+            // already started while this background task was queued.
+            mainSpace.restoreMutex.withLock {
+                runCatching { mainSpace.restoreCoordinator.recoverIfNeeded() }
+            }
         }
     }
 

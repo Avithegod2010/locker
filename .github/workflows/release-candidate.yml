@@ -121,7 +121,9 @@ jobs:
           set -euo pipefail
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort | tail -1)
           "$APKSIGNER" verify --print-certs "Locker-${EXPECTED_VERSION}-rc.apk" | tee cert.txt
-          CERT=$(grep -i 'SHA-256 digest' cert.txt | head -1 | awk -F': ' '{print $2}' | tr -d '\r')
+          # apksigner prints "V2 Signer: certificate SHA-256 digest: <hex>". Pull the 64-hex
+          # digest; splitting on ": " captured the label instead of the fingerprint.
+          CERT=$(grep -i 'SHA-256 digest' cert.txt | head -1 | grep -oE '[0-9a-fA-F]{64}' | head -1)
           if [ "$CERT" != "$EXPECTED_CERT_SHA256" ]; then
             echo "::error::Signing certificate does not match the permanent Locker fingerprint"
             exit 1

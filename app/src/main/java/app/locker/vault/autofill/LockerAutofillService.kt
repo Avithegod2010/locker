@@ -205,7 +205,7 @@ class LockerAutofillService : AutofillService() {
                 val htmlInfo = node.htmlInfo
                 if (htmlInfo != null) {
                     tagName = htmlInfo.tag.orEmpty()
-                    attributes = htmlInfo.attributes
+                    attributes = htmlInfo.attributes.orEmpty()
                         .mapNotNull { pair ->
                             val key = pair.first ?: return@mapNotNull null
                             val value = pair.second ?: return@mapNotNull null

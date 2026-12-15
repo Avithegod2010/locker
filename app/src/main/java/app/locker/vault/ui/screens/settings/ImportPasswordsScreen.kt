@@ -130,7 +130,7 @@ fun ImportPasswordsContent() {
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    val bytes = readLimitedBytes(context, uri, PasswordImport.MAX_FILE_BYTES)
+                    val bytes = readLimitedBytes(context, uri, PasswordImport.MAX_FILE_BYTES.toLong())
                     PasswordImport.parseBytes(bytes) to uri.displayName(context)
                 }
             }

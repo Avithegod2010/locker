@@ -14,6 +14,13 @@ class PlaybackMemory(context: Context) {
 
     fun speed(itemId: String): Float = prefs.getFloat("speed_$itemId", 1f)
 
+    /** In-player gain (0..1). This is separate from the device media volume. */
+    fun volume(itemId: String): Float = prefs.getFloat("vol_$itemId", 1f).coerceIn(0f, 1f)
+
+    fun saveVolume(itemId: String, volume: Float) {
+        prefs.edit().putFloat("vol_$itemId", volume.coerceIn(0f, 1f)).apply()
+    }
+
     fun save(itemId: String, positionMs: Long, speed: Float) {
         prefs.edit()
             .putLong("pos_$itemId", positionMs.coerceAtLeast(0L))
@@ -22,7 +29,7 @@ class PlaybackMemory(context: Context) {
     }
 
     fun clear(itemId: String) {
-        prefs.edit().remove("pos_$itemId").remove("speed_$itemId").apply()
+        prefs.edit().remove("pos_$itemId").remove("speed_$itemId").remove("vol_$itemId").apply()
     }
 
     fun clearAll() {

@@ -9,7 +9,7 @@ added and no version was bumped.
 Written 2026-12-07 against branch `feat/secure-media-upgrade` at `33dc0b3`, version 1.13.1 / code 16.
 
 This plan answers the questions in `docs/NEXT-WORK.md` with concrete file-level work, so the next
-session can start without re-deriving decisions. Anything that needs Anish's approval is listed in
+session can start without re-deriving decisions. Anything that needs the maintainer's approval is listed in
 [§5 Open decisions](#5-open-decisions).
 
 ---
@@ -236,7 +236,7 @@ real question is not only accuracy — Tesseract adds language coverage the app 
 **Rule deviation to approve:** the 24-month maintenance rule fails for the traineddata repos
 (`tessdata_fast` 2024-08; `tessdata`/`tessdata_best` 2024-03). They are versioned model data, not
 code, and Tesseract 4/5 models are frozen by design. Options: (a) accept as a documented data
-exception, (b) use the models shipped in a maintained OCR wrapper, (c) reject. This needs Anish.
+exception, (b) use the models shipped in a maintained OCR wrapper, (c) reject. This needs the maintainer.
 
 Also add the JitPack repository only to the benchmark build type if Gradle allows repository
 scoping; otherwise add it project-wide but document it, since no release dependency uses JitPack.
@@ -496,7 +496,7 @@ Estimated: 1 day on the current phone; +1–2 days if emulator images are approv
 2. **Accept the tessdata 24-month rule deviation?** `tessdata_fast` last changed 2024-08 (data,
    not code). Alternative: reject Tesseract, or ship models from another maintained source.
 3. **Real photo corpus?** Synthetic corpus is ready to build; real-photo accuracy needs 25–40
-   photos + hand-marked corners supplied by Anish, or it stays `untested`.
+   photos + hand-marked corners supplied by the maintainer, or it stays `untested`.
 4. **APK budget:** is ≤ 8 MB per ABI (OpenCV) and ≤ 15 MB total (Tesseract + models) acceptable,
    or should either be a separate optional build variant?
 5. **16 KiB page size:** hard gate (recommended, required for Play from 2025) or advisory?

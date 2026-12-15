@@ -165,6 +165,14 @@
                 android:resource="@xml/autofill_service" />
         </service>
 
+        <!-- Launched only through a PendingIntent created by LockerAutofillService. -->
+        <activity
+            android:name=".autofill.AutofillAuthActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:theme="@style/Theme.Locker.Transparent" />
+
         <activity
             android:name=".BiometricAuthActivity"
             android:excludeFromRecents="true"

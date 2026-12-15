@@ -56,6 +56,9 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import app.locker.vault.BiometricAuthActivity
+import app.locker.vault.autofill.AppSigningIdentity
+import app.locker.vault.core.AutofillAssociations
+import app.locker.vault.core.AutofillMatching
 import app.locker.vault.core.Crypto
 import app.locker.vault.core.DeviceIntegrity
 import app.locker.vault.core.DisguiseManager
@@ -95,6 +98,9 @@ fun SecuritySettingsScreen(
     SecureWindow()
 
     var recoveryKitCode by remember { mutableStateOf<String?>(null) }
+    var associationPackage by remember { mutableStateOf("") }
+    var associationWebsite by remember { mutableStateOf("") }
+    var associationMessage by remember { mutableStateOf<String?>(null) }
     val recoveryKitLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/pdf")
     ) { uri ->
@@ -283,6 +289,87 @@ fun SecuritySettingsScreen(
                         }
                     }
                 )
+                RowDivider()
+                Text(
+                    "Approved app associations",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    "A package name that resembles a website is not proof that the app owns it. " +
+                        "Approve a native app only after checking the site and the app, then " +
+                        "Locker binds the association to that app's signing certificate.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(8.dp))
+                LockerTextField(
+                    value = associationPackage,
+                    onValueChange = { associationPackage = it },
+                    placeholder = "com.example.app",
+                    label = "Package name"
+                )
+                Spacer(Modifier.height(8.dp))
+                LockerTextField(
+                    value = associationWebsite,
+                    onValueChange = { associationWebsite = it },
+                    placeholder = "example.com",
+                    label = "Website"
+                )
+                associationMessage?.let {
+                    Spacer(Modifier.height(8.dp))
+                    Text(it, style = MaterialTheme.typography.bodySmall)
+                }
+                SettingRow(
+                    icon = Icons.Rounded.Shield,
+                    tint = BrandBlue,
+                    title = "Approve this association",
+                    subtitle = "Stores the app's current signing certificate fingerprint.",
+                    onClick = {
+                        val pkg = associationPackage.trim()
+                        val website = associationWebsite.trim()
+                        if (AutofillMatching.normalizeHost(website) == null) {
+                            associationMessage = "Enter a valid website, for example example.com"
+                            return@SettingRow
+                        }
+                        scope.launch {
+                            val fingerprint = withContext(Dispatchers.IO) {
+                                AppSigningIdentity.fingerprint(pkg, context.packageManager)
+                            }
+                            if (fingerprint == null) {
+                                associationMessage = "App not found or signature unavailable"
+                            } else {
+                                app.preferences.setAutofillAssociationsJson(
+                                    AutofillAssociations.upsert(
+                                        app.preferences.settings.value.autofillAssociationsJson,
+                                        pkg, website, fingerprint
+                                    )
+                                )
+                                associationPackage = ""
+                                associationWebsite = ""
+                                associationMessage = "Approved for this signing certificate"
+                            }
+                        }
+                    }
+                )
+                AutofillAssociations.parse(settings.autofillAssociationsJson).forEach { association ->
+                    SettingRow(
+                        icon = Icons.Rounded.Shield,
+                        tint = BrandViolet,
+                        title = association.packageName,
+                        subtitle = "${association.website} · tap to remove",
+                        onClick = {
+                            app.preferences.setAutofillAssociationsJson(
+                                AutofillAssociations.encode(
+                                    AutofillAssociations.parse(
+                                        app.preferences.settings.value.autofillAssociationsJson
+                                    ).filterNot { it.packageName == association.packageName }
+                                )
+                            )
+                            associationMessage = "Association removed"
+                        }
+                    )
+                }
                 RowDivider()
                 SettingSwitchRow(
                     icon = Icons.Rounded.VisibilityOff,

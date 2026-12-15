@@ -4,3 +4,5 @@
 7118aaf7f4d37640cadb7226da2e2482516a4f91:app/src/main/java/app/locker/vault/core/TrialVault.kt:generic-api-key:8
 7118aaf7f4d37640cadb7226da2e2482516a4f91:app/src/main/java/app/locker/vault/ui/screens/home/HomeScreen.kt:generic-api-key:1611
 17de59d54f4b052939efae967d0ce90a0e8a4ab2:app/src/main/java/app/locker/vault/ui/screens/home/HomeScreen.kt:generic-api-key:1665
+# Public trial password printed in a committed uiautomator UI dump (t3 checkpoint).
+101dabbb1c33e7550004fcc43d87faab51f696da:ui.xml:generic-api-key:1

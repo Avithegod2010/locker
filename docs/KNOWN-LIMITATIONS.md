@@ -17,12 +17,13 @@ code exists but no check has been recorded.
 - **No independent audit or external penetration test.** The code uses standard
   primitives, and review PR suggestions were incorporated, but that is not a
   certification; see [SECURITY-AUDIT.md](SECURITY-AUDIT.md).
-- **Autofill has no automatic unverified associations.** With no network
-  permission there is no asset-links style proof. Matching is exact host or
-  exact reverse-DNS only: a login saved for `example.com` is not offered to an
-  app merely because its package ends in a similar label, and no parent-domain,
-  subdomain, suffix or wildcard trust exists. When nothing matches, no dataset
-  is offered.
+- **Autofill has no automatic unverified associations.** With no always-on
+  network permission there is no asset-links style proof. Matching is exact host,
+  exact reverse-DNS, the visited browser origin, or an association the user
+  explicitly approved and that is re-bound to the app's signing certificate. A
+  login saved for `example.com` is not offered merely because a package ends in
+  a similar label; no parent-domain, subdomain, suffix or wildcard trust exists.
+  When nothing matches, no dataset is offered.
 - **Fresh-install restore cannot recover the original recovery code.** The
   archive carries the original master key, not the old recovery wrap. The
   restored vault gets a **new** password wrap and a **new** recovery code, which
@@ -45,9 +46,10 @@ code exists but no check has been recorded.
   items are filtered from lists, search, autofill, archive, trash, health, tags
   and the widget until unlocked for the session. Someone who can read the
   SQLite file still needs the master key, but the lock adds no second key.
-- Autofill lacks inline suggestions and a per-fill biometric prompt. Protected
-  items and items in locked collections are excluded, and no dataset is offered
-  when nothing matches.
+- When the vault is locked, autofill offers a non-secret unlock action and builds
+  datasets only after authentication. Inline suggestions with a locked vault and
+  a per-fill biometric prompt while the vault is already unlocked are not
+  implemented. Protected items and items in locked collections are excluded.
 - The hidden vault is a separate space, not a per-collection flag. Items cannot
   be moved between the main, hidden and decoy spaces.
 - QR transfer is static and limited to text items; animated or whole-vault

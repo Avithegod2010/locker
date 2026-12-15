@@ -18,8 +18,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.CropFree
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
@@ -51,7 +53,7 @@ import app.locker.vault.ui.theme.BrandMint
 import app.locker.vault.ui.theme.BrandViolet
 
 enum class AddKind {
-    PHOTO, FILE, NOTE, THING, SECRET, VOICE, SCAN, CONTACT
+    PHOTO, FILE, NOTE, THING, SECRET, VOICE, SCAN, CONTACT, FOLDER, CONTACT_IMPORT
 }
 
 private data class AddOption(
@@ -68,6 +70,8 @@ private val options = listOf(
     AddOption(AddKind.NOTE, "Note", "Write down thoughts and instructions.", Icons.Rounded.StickyNote2, BrandAmber),
     AddOption(AddKind.THING, "Thing", "Save locations of real-world items.", Icons.Rounded.Work, BrandBlue),
     AddOption(AddKind.CONTACT, "Contact", "Keep a trusted person's details and notes.", Icons.Rounded.Person, BrandCoral),
+    AddOption(AddKind.CONTACT_IMPORT, "Import contacts", "Bring contacts in from a .vcf file.", Icons.Rounded.FileOpen, BrandCoral),
+    AddOption(AddKind.FOLDER, "Folder", "Create a custom folder to organise items.", Icons.Rounded.CreateNewFolder, BrandAmber),
     AddOption(AddKind.SECRET, "Secret", "Preserve account credentials.", Icons.Rounded.Lock, BrandViolet),
     AddOption(AddKind.VOICE, "Voice memo", "Record an encrypted audio note.", Icons.Rounded.Mic, BrandViolet),
     AddOption(AddKind.SCAN, "Scan document", "Photograph pages into one encrypted PDF.", Icons.Rounded.CropFree, BrandMint)

@@ -129,6 +129,7 @@ import app.locker.vault.ui.components.RoundIconButton
 import app.locker.vault.ui.components.accent
 import app.locker.vault.ui.components.icon
 import app.locker.vault.ui.navigation.Routes
+import app.locker.vault.ui.screens.editor.NewCollectionDialog
 import app.locker.vault.ui.theme.BrandAmber
 import app.locker.vault.ui.theme.BrandBlue
 import app.locker.vault.ui.theme.BrandMint
@@ -167,6 +168,7 @@ fun HomeScreen(navController: NavController) {
     val searchFocus = remember { FocusRequester() }
 
     var showAddSheet by remember { mutableStateOf(false) }
+    var showCreateCollection by remember { mutableStateOf(false) }
     var showFilterSheet by remember { mutableStateOf(false) }
     var showPrivacySheet by remember { mutableStateOf(false) }
     var showSaveSearch by remember { mutableStateOf(false) }
@@ -630,7 +632,7 @@ fun HomeScreen(navController: NavController) {
                             ).show()
                         } else {
                             navController.navigate(
-                                if (kind == AddKind.PHOTO) Routes.IMPORT_PHOTO else Routes.IMPORT_FILE
+                                if (kind == AddKind.PHOTO) Routes.importPhoto() else Routes.importFile()
                             )
                         }
                     }
@@ -640,7 +642,19 @@ fun HomeScreen(navController: NavController) {
                     AddKind.VOICE -> navController.navigate(Routes.RECORDER)
                     AddKind.SCAN -> navController.navigate(Routes.SCANNER)
                     AddKind.CONTACT -> navController.navigate(Routes.LEGACY_NEW)
+                    AddKind.CONTACT_IMPORT -> navController.navigate(Routes.LEGACY_IMPORT)
+                    AddKind.FOLDER -> showCreateCollection = true
                 }
+            }
+        )
+    }
+
+    if (showCreateCollection) {
+        NewCollectionDialog(
+            onDismiss = { showCreateCollection = false },
+            onCreated = { id ->
+                showCreateCollection = false
+                navController.navigate("collection/$id")
             }
         )
     }

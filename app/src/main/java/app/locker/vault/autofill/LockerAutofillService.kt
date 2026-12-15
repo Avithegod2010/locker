@@ -1,21 +1,21 @@
 package app.locker.vault.autofill
 
+import android.app.PendingIntent
+import android.content.Intent
+import android.os.Build
 import android.os.CancellationSignal
 import android.service.autofill.AutofillService
-import android.service.autofill.Dataset
 import android.service.autofill.FillCallback
 import android.service.autofill.FillRequest
 import android.service.autofill.FillResponse
-import android.service.autofill.SaveInfo
 import android.service.autofill.SaveCallback
 import android.service.autofill.SaveRequest
 import android.text.InputType
 import android.view.View
 import android.view.autofill.AutofillId
-import android.view.autofill.AutofillValue
-import android.widget.RemoteViews
 import app.locker.vault.LockerApp
-import app.locker.vault.R
+import app.locker.vault.core.AutofillAssociations
+import app.locker.vault.core.AutofillCandidate
 import app.locker.vault.core.AutofillMatching
 import app.locker.vault.core.SessionState
 import app.locker.vault.core.CollectionLocks
@@ -35,10 +35,6 @@ class LockerAutofillService : AutofillService() {
     ) {
         try {
         val container = (application as LockerApp).container
-        if (container.session.state.value != SessionState.UNLOCKED || container.isSampleOnly) {
-            callback.onSuccess(null)
-            return
-        }
         // Some browsers put the web origin on a child node, and the last fill context is not
         // always the form. Scan contexts and nodes for the first real password form.
         var structure: android.app.assist.AssistStructure? = null
@@ -66,61 +62,41 @@ class LockerAutofillService : AutofillService() {
         }
         val packageName = activeStructure.activityComponent?.packageName.orEmpty()
         val domain = findWebDomain(activeStructure)
+        if (container.isSampleOnly || container.session.state.value != SessionState.UNLOCKED) {
+            // A locked vault does not silently return "no suggestions". It offers one
+            // explicit unlock action; the activity authenticates and builds any dataset
+            // only after the real vault key is in memory. Nothing here holds item data.
+            callback.onSuccess(unlockResponse(activeFields, packageName, domain, cancellationSignal))
+            return
+        }
         val collections = container.repository.collections.value
-        val unlocked = container.unlockedCollections.value
-        val all = container.repository.items.value.filter {
-            it.type == VaultType.SECRET &&
-                it.deletedAt == null &&
-                it.archivedAt == null &&
-                !it.requireBiometric &&
-                // Items in a locked collection are never offered, even as a suggestion.
-                !CollectionLocks.isItemHidden(it, collections, unlocked)
-        }
-        // A browser/WebView supplies the visited origin. Compare the saved site with that
-        // origin, never with the browser's package name. Native apps fall back to a package
-        // association because Android exposes no web origin there.
-        val matching = if (domain.isNotBlank()) {
-            all.filter { item -> AutofillMatching.matchesDomain(item.website, domain) }
-        } else {
-            all.filter { item -> AutofillMatching.matches(item.website, packageName) }
-        }
-
-        val datasets = matching.mapNotNull { item ->
-            val presentation = RemoteViews(applicationContext.packageName, R.layout.autofill_dataset).apply {
-                setTextViewText(R.id.autofill_title, item.title)
-                setTextViewText(
-                    R.id.autofill_subtitle,
-                    item.username.ifBlank { item.website.ifBlank { "Locker password" } }
+        val unlockedCollections = container.unlockedCollections.value
+        val candidates = container.repository.items.value.map { item ->
+            AutofillCandidate(
+                id = item.id,
+                title = item.title,
+                username = item.username,
+                password = item.password,
+                website = item.website,
+                deleted = item.deletedAt != null,
+                archived = item.archivedAt != null,
+                biometricProtected = item.requireBiometric,
+                collectionHidden = CollectionLocks.isItemHidden(
+                    item,
+                    collections,
+                    unlockedCollections
                 )
-            }
-            val builder = Dataset.Builder(presentation)
-            var hasValue = false
-            activeFields.usernameId?.let { id ->
-                if (item.username.isNotBlank()) {
-                    builder.setValue(id, AutofillValue.forText(item.username))
-                    hasValue = true
-                }
-            }
-            activeFields.passwordId?.let { id ->
-                if (item.password.isNotBlank()) {
-                    builder.setValue(id, AutofillValue.forText(item.password))
-                    hasValue = true
-                }
-            }
-            if (hasValue) builder.build() else null
+            )
         }
         callback.onSuccess(
-            if (datasets.isEmpty()) null
-            else FillResponse.Builder().apply {
-                datasets.forEach { addDataset(it) }
-                // Let the platform offer to save a submitted login back into Locker.
-                activeFields.passwordId?.let { passwordId ->
-                    val ids = listOfNotNull(passwordId, activeFields.usernameId).toTypedArray()
-                    setSaveInfo(
-                        SaveInfo.Builder(SaveInfo.SAVE_DATA_TYPE_PASSWORD, ids).build()
-                    )
-                }
-            }.build()
+            AutofillResponseFactory.build(
+                targets = AutofillTargets(activeFields.usernameId, activeFields.passwordId),
+                candidates = candidates,
+                packageName = packageName,
+                webDomain = domain,
+                approvedWebsites = approvedWebsites(packageName),
+                contextPackage = applicationContext.packageName
+            )
         )
         } catch (_: Throwable) {
             // A malformed AssistStructure must never leave the system waiting for a callback.
@@ -237,6 +213,55 @@ class LockerAutofillService : AutofillService() {
             walk(structure.getWindowNodeAt(window).rootViewNode)
         }
         return AutofillFields(usernameId, passwordId, usernameNode, passwordNode)
+    }
+
+    /**
+     * Websites this app may receive only because the user approved the association while
+     * checking the app's signing certificate. The fingerprint is re-read here so an update or
+     * reinstall under a different key silently loses the association.
+     */
+    private fun approvedWebsites(packageName: String): List<String> {
+        if (packageName.isBlank()) return emptyList()
+        val fingerprint = AppSigningIdentity.fingerprint(packageName, packageManager)
+            ?: return emptyList()
+        val json = (application as LockerApp).container.preferences.settings.value
+            .autofillAssociationsJson
+        return AutofillAssociations.parse(json)
+            .filter {
+                it.packageName.equals(packageName, ignoreCase = true) &&
+                    it.signingSha256.equals(fingerprint, ignoreCase = true)
+            }
+            .map { it.website }
+    }
+
+    /**
+     * Offers a single, non-secret unlock action when the vault is locked. The PendingIntent is
+     * created by this app and can only be launched through the system's autofill flow; the
+     * activity re-checks the lock state and rebuilds the response after authentication.
+     */
+    private fun unlockResponse(
+        fields: AutofillFields,
+        packageName: String,
+        domain: String,
+        cancellationSignal: CancellationSignal
+    ): FillResponse? {
+        val ids = listOfNotNull(fields.usernameId, fields.passwordId).toTypedArray()
+        if (ids.isEmpty() || cancellationSignal.isCanceled) return null
+        val intent = Intent(applicationContext, AutofillAuthActivity::class.java).apply {
+            putExtra(AutofillAuthActivity.EXTRA_USERNAME_ID, fields.usernameId)
+            putExtra(AutofillAuthActivity.EXTRA_PASSWORD_ID, fields.passwordId)
+            putExtra(AutofillAuthActivity.EXTRA_PACKAGE_NAME, packageName)
+            putExtra(AutofillAuthActivity.EXTRA_WEB_DOMAIN, domain)
+        }
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        } else {
+            PendingIntent.FLAG_UPDATE_CURRENT
+        }
+        val sender = PendingIntent.getActivity(applicationContext, 0, intent, flags).intentSender
+        return FillResponse.Builder()
+            .setAuthentication(ids, sender, AutofillResponseFactory.unlockPresentation(applicationContext.packageName))
+            .build()
     }
 
     /**

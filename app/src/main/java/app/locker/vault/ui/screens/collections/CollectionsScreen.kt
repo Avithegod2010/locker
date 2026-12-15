@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -72,6 +73,8 @@ import app.locker.vault.ui.components.LockerCard
 import app.locker.vault.ui.components.LockerTextField
 import app.locker.vault.ui.components.collectionIcon
 import app.locker.vault.ui.screens.editor.NewCollectionDialog
+import app.locker.vault.ui.screens.home.AddKind
+import app.locker.vault.ui.screens.home.SaveToLockerSheet
 import app.locker.vault.ui.theme.BrandBlue
 import kotlinx.coroutines.launch
 
@@ -479,7 +482,8 @@ fun CollectionDetailScreen(
     collectionId: String,
     onBack: () -> Unit,
     onOpenItem: (String) -> Unit,
-    onOpenCollection: (String) -> Unit = {}
+    onOpenCollection: (String) -> Unit = {},
+    onAdd: (AddKind) -> Unit = {}
 ) {
     val app = LocalAppContainer.current
     val collections by app.repository.collections.collectAsStateWithLifecycle()
@@ -493,6 +497,7 @@ fun CollectionDetailScreen(
     var showMove by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var showUnlockPrompt by remember { mutableStateOf(false) }
+    var showAddSheet by remember { mutableStateOf(false) }
 
     if (collection == null) {
         Column(
@@ -567,11 +572,12 @@ fun CollectionDetailScreen(
     val matching = items
         .filter { it.deletedAt == null && collectionId in it.collectionIds }
         .sortedByDescending { it.updatedAt }
-    Column(
-        Modifier
-            .fillMaxSize()
-            .statusBarsPadding()
-    ) {
+    Box(Modifier.fillMaxSize()) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+        ) {
         BackTopBar(
             title = collection.name,
             onBack = onBack,
@@ -672,7 +678,7 @@ fun CollectionDetailScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .navigationBarsPadding(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 96.dp),
                 verticalArrangement = Arrangement.spacedBy(9.dp)
             ) {
                 item {
@@ -688,6 +694,32 @@ fun CollectionDetailScreen(
                 }
             }
         }
+        FloatingActionButton(
+            onClick = { showAddSheet = true },
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+            shape = CircleShape,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .navigationBarsPadding()
+                .padding(18.dp)
+        ) {
+            Icon(
+                Icons.Rounded.Add,
+                contentDescription = "Add to folder"
+            )
+        }
+        }
+    }
+
+    if (showAddSheet) {
+        SaveToLockerSheet(
+            onDismiss = { showAddSheet = false },
+            onSelect = { kind ->
+                showAddSheet = false
+                if (kind == AddKind.FOLDER) showCreateChild = true else onAdd(kind)
+            }
+        )
     }
 
     if (showEdit) {

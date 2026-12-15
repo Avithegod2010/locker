@@ -34,7 +34,9 @@ data class RestoreRequest(
     val uri: Uri,
     val backupPassword: CharArray,
     val kind: RestoreKind,
-    val newVaultPassword: CharArray? = null
+    val newVaultPassword: CharArray? = null,
+    /** Explicit opt-in required before security/network preferences from the backup are used. */
+    val applyDevicePreferences: Boolean = false
 )
 
 data class RestoreResult(
@@ -43,7 +45,8 @@ data class RestoreResult(
     val filesRestored: Int,
     val newRecoveryCode: String? = null,
     val settingsRestored: Boolean = false,
-    val biometricReEnrollNeeded: Boolean = false
+    val biometricReEnrollNeeded: Boolean = false,
+    val devicePreferencesApplied: Boolean = false
 )
 
 /**
@@ -122,9 +125,10 @@ class RestoreCoordinator(
                         RestoreKind.FRESH_INSTALL -> restoreFresh(
                             extracted,
                             request.newVaultPassword
-                                ?: error("Choose a password for the restored vault")
+                                ?: error("Choose a password for the restored vault"),
+                            request.applyDevicePreferences
                         )
-                        else -> restoreSameVault(extracted, request.kind)
+                        else -> restoreSameVault(extracted, request.kind, request.applyDevicePreferences)
                     }
                 }.onFailure { t ->
                     // The caller sees a clear error; sensitive state is cleaned up below only
@@ -299,7 +303,11 @@ class RestoreCoordinator(
         val masterKey: ByteArray
     )
 
-    private suspend fun restoreFresh(extracted: Extracted, newPassword: CharArray): RestoreResult {
+    private suspend fun restoreFresh(
+        extracted: Extracted,
+        newPassword: CharArray,
+        applyDevicePreferences: Boolean
+    ): RestoreResult {
         check(!keyMaterialStore.hasVault()) {
             "A vault already exists. Use “Merge into this vault” or “Replace this vault” in Settings."
         }
@@ -321,7 +329,9 @@ class RestoreCoordinator(
         files.wipeAll()
         installStagedFiles(extracted)
         repository.refresh()
-        val restoredSettings = SettingsBackup.apply(preferences, extracted.settings)
+        val restoredSettings = SettingsBackup.apply(
+            preferences, extracted.settings, applyDevicePreferences
+        )
         advanceJournal(RestorePhase.COMMITTED)
         deleteRecursively(staging)
         return RestoreResult(
@@ -330,11 +340,16 @@ class RestoreCoordinator(
             filesRestored = extracted.fileIds.size + extracted.thumbIds.size,
             newRecoveryCode = recoveryCode,
             settingsRestored = restoredSettings.applied,
-            biometricReEnrollNeeded = restoredSettings.biometricReEnrollNeeded
+            biometricReEnrollNeeded = restoredSettings.biometricReEnrollNeeded,
+            devicePreferencesApplied = applyDevicePreferences && restoredSettings.applied
         )
     }
 
-    private suspend fun restoreSameVault(extracted: Extracted, kind: RestoreKind): RestoreResult {
+    private suspend fun restoreSameVault(
+        extracted: Extracted,
+        kind: RestoreKind,
+        applyDevicePreferences: Boolean
+    ): RestoreResult {
         check(session.masterKeyOrNull() != null) { "Unlock the vault first" }
         val existingItems = db.readItems().associateBy { it.id }
         val existingCollections = db.readCollections().associateBy { it.id }
@@ -414,7 +429,9 @@ class RestoreCoordinator(
         copyDirectory(newFiles, files.vaultDirectory())
 
         repository.refresh()
-        val restoredSettings = SettingsBackup.apply(preferences, extracted.settings)
+        val restoredSettings = SettingsBackup.apply(
+            preferences, extracted.settings, applyDevicePreferences
+        )
         advanceJournal(RestorePhase.COMMITTED)
         deleteRecursively(staging)
         return RestoreResult(
@@ -422,7 +439,8 @@ class RestoreCoordinator(
             collectionsRestored = extracted.collections.size,
             filesRestored = extracted.fileIds.size + extracted.thumbIds.size,
             settingsRestored = restoredSettings.applied,
-            biometricReEnrollNeeded = restoredSettings.biometricReEnrollNeeded
+            biometricReEnrollNeeded = restoredSettings.biometricReEnrollNeeded,
+            devicePreferencesApplied = applyDevicePreferences && restoredSettings.applied
         )
     }
 

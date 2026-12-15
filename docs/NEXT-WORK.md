@@ -2,7 +2,7 @@
 
 > **Plan status (2026-12-07):** the detailed, file-level plan is in
 > [`docs/PHASE-6-8-PLAN.md`](PHASE-6-8-PLAN.md). Nothing from it has been implemented yet; the
-> two benchmark dependencies and the photo corpus are pending Anish's approval.
+> two benchmark dependencies and the photo corpus are pending maintainer approval.
 
 This file is the handoff for the next session. Read `AGENTS.md` first. The current branch is
 `feat/secure-media-upgrade` at `c7b9513` (or newer). The app now streams encrypted video,
@@ -20,7 +20,7 @@ recorder. Version is still 1.13.1 / code 16; nothing has been pushed or released
 - The client sends `source.snapshot`; the builder accepts it. Use `--snapshot` for uncommitted
   work. The `.gitleaks.toml` file trips the snapshot secret scan (it contains regexes), so the
   reviewed override is `--allow-secrets`.
-- Do not publish, tag, merge or bump the version without Anish's explicit approval.
+- Do not publish, tag, merge or bump the version without explicit maintainer approval.
 - Every new third-party library must be >300 GitHub stars, permissive (MIT/Apache/BSD),
   maintained within 24 months, offline, and work with minSdk 26 / compileSdk 35.
 - Preserve MIT, encryption, no telemetry/Firebase/accounts, and the encrypted `content://`
@@ -170,7 +170,7 @@ Rules:
 - Build only with cloud-apk (Avithegod2010/APK-Builder). Never run Gradle locally. Use
   --snapshot and --allow-secrets for the .gitleaks.toml false positive. Signed builds use
   --signing-profile locker. Install artifacts on the SM-S942B over wireless ADB.
-- Do not publish, tag, merge or bump the version without asking Anish.
+- Do not publish, tag, merge or bump the version without asking the maintainer.
 - New libraries: >300 GitHub stars, permissive, maintained <24 months, offline, minSdk 26.
 - Preserve encryption, MIT, no telemetry/accounts, and the encrypted content:// model.
 - Test on a real device; label anything unverified as untested.

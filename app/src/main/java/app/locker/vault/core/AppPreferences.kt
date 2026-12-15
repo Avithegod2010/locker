@@ -96,7 +96,9 @@ data class AppSettings(
     /** Blur photo and video thumbnails in the gallery until they are opened. */
     val blurPhotoPreviews: Boolean = false,
     /** The welcome guide has been completed (or skipped) once. */
-    val onboardingGuideSeen: Boolean = false
+    val onboardingGuideSeen: Boolean = false,
+    /** Explicitly approved native-app autofill associations, bound to a signing certificate. */
+    val autofillAssociationsJson: String = "[]"
 )
 
 /** Launcher disguise chosen by the user; see [DisguiseManager]. */
@@ -198,7 +200,8 @@ class AppPreferences(context: Context) {
         homeFolderOnly = prefs.getBoolean("home_folder_only", false),
         photosInList = prefs.getBoolean("photos_in_list", false),
         blurPhotoPreviews = prefs.getBoolean("blur_photo_previews", false),
-        onboardingGuideSeen = prefs.getBoolean("onboarding_guide_seen", false)
+        onboardingGuideSeen = prefs.getBoolean("onboarding_guide_seen", false),
+        autofillAssociationsJson = prefs.getString("autofill_associations", null) ?: "[]"
         )
     }
 
@@ -378,6 +381,9 @@ class AppPreferences(context: Context) {
     fun setOnboardingGuideSeen(value: Boolean) =
         update { putBoolean("onboarding_guide_seen", value) }
 
+    fun setAutofillAssociationsJson(json: String) =
+        update { putString("autofill_associations", json) }
+
     fun clearDuressCredentials() = update {
         remove("duress_salt")
         remove("duress_verifier")
@@ -416,6 +422,17 @@ class AppPreferences(context: Context) {
         prefs.edit().putInt(key, value).commit()
         _settings.value = read()
     }
+
+    /**
+     * commit() for the same reason as [setFailedAttempts]: a main guess made through an
+     * alternate lock screen is committed before the password test, so killing the process
+     * mid-handoff cannot erase the rejection. A space that accepts the password clears it.
+     */
+    fun setPendingMainAttempt(value: Boolean) {
+        prefs.edit().putBoolean("pending_main_attempt", value).commit()
+    }
+
+    fun pendingMainAttempt(): Boolean = prefs.getBoolean("pending_main_attempt", false)
 
     fun reset() {
         prefs.edit().clear().apply()

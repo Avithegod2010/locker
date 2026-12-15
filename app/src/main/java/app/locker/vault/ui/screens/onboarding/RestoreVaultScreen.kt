@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -17,6 +18,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -67,6 +69,7 @@ fun RestoreVaultScreen(onBack: () -> Unit) {
     var report by remember { mutableStateOf<BackupArchive.VerificationReport?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var applySecurityPreferences by remember { mutableStateOf(false) }
 
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { picked ->
         if (picked != null) {
@@ -119,7 +122,13 @@ fun RestoreVaultScreen(onBack: () -> Unit) {
                     val backup = backupPassword.toCharArray()
                     val fresh = newPassword.toCharArray()
                     val result = app.restoreCoordinator.restore(
-                        RestoreRequest(selected, backup, RestoreKind.FRESH_INSTALL, fresh)
+                        RestoreRequest(
+                            selected,
+                            backup,
+                            RestoreKind.FRESH_INSTALL,
+                            fresh,
+                            applyDevicePreferences = applySecurityPreferences
+                        )
                     )
                     backup.fill('\u0000')
                     fresh.fill('\u0000')
@@ -239,6 +248,25 @@ fun RestoreVaultScreen(onBack: () -> Unit) {
                         isSensitive = true,
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = applySecurityPreferences,
+                            onCheckedChange = { applySecurityPreferences = it }
+                        )
+                        Text(
+                            "Also restore security & network settings",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Text(
+                        "Off by default. Network access, automatic backup and lock policies stay " +
+                            "as they are on this device unless you opt in. Biometric unlock always " +
+                            "needs to be enrolled again here.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(Modifier.height(14.dp))
                     PrimaryButton(text = "Restore vault", onClick = { restore() }, enabled = !busy)

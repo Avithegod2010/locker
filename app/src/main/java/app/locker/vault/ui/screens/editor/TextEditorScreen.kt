@@ -87,7 +87,8 @@ import kotlin.math.roundToInt
 fun TextEditorScreen(
     type: VaultType,
     itemId: String?,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    initialCollectionId: String? = null
 ) {
     val app = LocalAppContainer.current
     val scope = rememberCoroutineScope()
@@ -141,7 +142,7 @@ fun TextEditorScreen(
         mutableStateOf(existing?.favorite ?: false)
     }
     var selectedCollections by remember(itemId, effectiveType) {
-        mutableStateOf(existing?.collectionIds ?: emptyList())
+        mutableStateOf(existing?.collectionIds ?: listOfNotNull(initialCollectionId))
     }
     var expiresAt by remember(itemId, effectiveType) {
         mutableLongStateOf(existing?.expiresAt ?: 0L)

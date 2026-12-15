@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -97,6 +98,7 @@ fun BackupScreen(onBack: () -> Unit) {
     var preview by remember { mutableStateOf<RestorePreview?>(null) }
     var restoreMode by remember { mutableStateOf(RestoreMode.MERGE) }
     var showRestoreReview by remember { mutableStateOf(false) }
+    var applySecurityPreferences by remember { mutableStateOf(false) }
     var lastSummary by remember { mutableStateOf<BackupSummary?>(null) }
     val settings by app.preferences.settings.collectAsStateWithLifecycle()
     var showKeep by remember { mutableStateOf(false) }
@@ -704,12 +706,14 @@ fun BackupScreen(onBack: () -> Unit) {
         RestoreReviewDialog(
             preview = preview!!,
             mode = restoreMode,
+            applySecurityPreferences = applySecurityPreferences,
+            onApplySecurityChange = { applySecurityPreferences = it },
             onDismiss = { showRestoreReview = false },
             onConfirm = {
                 showRestoreReview = false
                 progressTitle = "Restoring"
                 performRestore(
-                    app, restoreUri, restorePassword, restoreMode,
+                    app, restoreUri, restorePassword, restoreMode, applySecurityPreferences,
                     onProgress = { progress = it },
                     onDone = { summary ->
                         progress = null
@@ -732,6 +736,7 @@ private fun performRestore(
     uri: android.net.Uri?,
     password: String,
     mode: RestoreMode,
+    applySecurityPreferences: Boolean,
     onProgress: (Float) -> Unit,
     onDone: (BackupSummary) -> Unit,
     onError: (String) -> Unit
@@ -748,7 +753,12 @@ private fun performRestore(
         }
         val passwordCopy = password.toCharArray()
         val result = try {
-            app.restoreCoordinator.restore(RestoreRequest(uri, passwordCopy, kind))
+            app.restoreCoordinator.restore(
+                RestoreRequest(
+                    uri, passwordCopy, kind,
+                    applyDevicePreferences = applySecurityPreferences
+                )
+            )
         } finally {
             passwordCopy.fill('\u0000')
         }
@@ -759,7 +769,8 @@ private fun performRestore(
                     collectionsRestored = summary.collectionsRestored,
                     filesRestored = summary.filesRestored,
                     replaced = mode == RestoreMode.REPLACE,
-                    biometricReEnrollNeeded = summary.biometricReEnrollNeeded
+                    biometricReEnrollNeeded = summary.biometricReEnrollNeeded,
+                    devicePreferencesApplied = summary.devicePreferencesApplied
                 )
             )
         }.onFailure { onError(it.message ?: "Could not restore backup") }
@@ -906,6 +917,8 @@ private fun ChangeLine(
 private fun RestoreReviewDialog(
     preview: RestorePreview,
     mode: RestoreMode,
+    applySecurityPreferences: Boolean,
+    onApplySecurityChange: (Boolean) -> Unit,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit
 ) {
@@ -944,6 +957,24 @@ private fun RestoreReviewDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = if (destructive) MaterialTheme.colorScheme.error
                     else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Checkbox(
+                        checked = applySecurityPreferences,
+                        onCheckedChange = onApplySecurityChange
+                    )
+                    Text(
+                        "Also restore security & network settings",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Text(
+                    "Off by default. This device keeps its own network, backup and lock " +
+                        "policies unless you opt in. Biometric unlock is never imported.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 RestoreChangeSection("Added", diff.added, BrandMint, Icons.Rounded.AddCircle)
                 RestoreChangeSection("Replaced", diff.replaced, BrandBlue, Icons.Rounded.SwapHoriz)

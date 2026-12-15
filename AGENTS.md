@@ -68,7 +68,7 @@ APK output: `app/build/outputs/apk/release/app-release.apk`.
 
 ## Install every build on the phone (standing instruction)
 
-After every cloud build of Locker, install the artifact on Anish's phone automatically, before
+After every cloud build of Locker, install the artifact on the test phone automatically, before
 reporting the build. Prefer the one-step script, which builds, downloads, and installs:
 
 ```powershell

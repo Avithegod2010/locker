@@ -27,6 +27,7 @@ import app.locker.vault.ui.screens.editor.RedactPhotoScreen
 import app.locker.vault.ui.screens.editor.TextEditorScreen
 import app.locker.vault.ui.screens.editor.TransferQrScreen
 import app.locker.vault.ui.screens.gallery.GalleryScreen
+import app.locker.vault.ui.screens.home.AddKind
 import app.locker.vault.ui.screens.home.HomeScreen
 import app.locker.vault.ui.screens.legacy.LegacyScreen
 import app.locker.vault.ui.screens.settings.AboutScreen
@@ -91,7 +92,10 @@ fun LockerNavHost() {
                 collectionId = id,
                 onBack = { navController.popBackStack() },
                 onOpenItem = { itemId -> navController.navigate(Routes.item(itemId)) },
-                onOpenCollection = { childId -> navController.navigate("collection/$childId") }
+                onOpenCollection = { childId -> navController.navigate("collection/$childId") },
+                onAdd = { kind ->
+                    addDestination(kind, id)?.let { route -> navController.navigate(route) }
+                }
             )
         }
         composable(Routes.TAGS) {
@@ -110,6 +114,12 @@ fun LockerNavHost() {
             LegacyScreen(
                 onBack = { navController.popBackStack() },
                 openAddInitially = true
+            )
+        }
+        composable(Routes.LEGACY_IMPORT) {
+            LegacyScreen(
+                onBack = { navController.popBackStack() },
+                openImportInitially = true
             )
         }
         composable(Routes.ACCOUNT) {
@@ -238,16 +248,32 @@ fun LockerNavHost() {
         composable(Routes.DIAGNOSTICS) {
             DiagnosticsScreen(onBack = { navController.popBackStack() })
         }
-        composable(Routes.IMPORT_PHOTO) {
+        composable(
+            route = Routes.IMPORT_PHOTO_ROUTE,
+            arguments = listOf(navArgument("collectionId") {
+                type = NavType.StringType
+                defaultValue = ""
+            })
+        ) { entry ->
             ImportScreen(
                 type = VaultType.PHOTO,
-                onBack = { navController.popBackStack() }
+                onBack = { navController.popBackStack() },
+                initialCollectionId = entry.arguments?.getString("collectionId")
+                    ?.takeIf { it.isNotBlank() }
             )
         }
-        composable(Routes.IMPORT_FILE) {
+        composable(
+            route = Routes.IMPORT_FILE_ROUTE,
+            arguments = listOf(navArgument("collectionId") {
+                type = NavType.StringType
+                defaultValue = ""
+            })
+        ) { entry ->
             ImportScreen(
                 type = VaultType.FILE,
-                onBack = { navController.popBackStack() }
+                onBack = { navController.popBackStack() },
+                initialCollectionId = entry.arguments?.getString("collectionId")
+                    ?.takeIf { it.isNotBlank() }
             )
         }
         composable(Routes.CAMERA) {
@@ -280,8 +306,14 @@ fun LockerNavHost() {
             SlideshowScreen(onBack = { navController.popBackStack() })
         }
         composable(
-            route = Routes.NEW,
-            arguments = listOf(navArgument("type") { type = NavType.StringType })
+            route = Routes.NEW_ROUTE,
+            arguments = listOf(
+                navArgument("type") { type = NavType.StringType },
+                navArgument("collectionId") {
+                    type = NavType.StringType
+                    defaultValue = ""
+                }
+            )
         ) { entry ->
             val type = runCatching {
                 VaultType.valueOf(entry.arguments?.getString("type").orEmpty())
@@ -289,7 +321,9 @@ fun LockerNavHost() {
             TextEditorScreen(
                 type = type,
                 itemId = null,
-                onBack = { navController.popBackStack() }
+                onBack = { navController.popBackStack() },
+                initialCollectionId = entry.arguments?.getString("collectionId")
+                    ?.takeIf { it.isNotBlank() }
             )
         }
         composable(
@@ -375,4 +409,18 @@ fun LockerNavHost() {
             )
         }
     }
+}
+
+/** Maps a Save-to-Locker choice to its destination, preselecting [collectionId] when supported. */
+private fun addDestination(kind: AddKind, collectionId: String): String? = when (kind) {
+    AddKind.PHOTO -> Routes.importPhoto(collectionId)
+    AddKind.FILE -> Routes.importFile(collectionId)
+    AddKind.NOTE -> Routes.new(VaultType.NOTE, collectionId)
+    AddKind.THING -> Routes.new(VaultType.THING, collectionId)
+    AddKind.SECRET -> Routes.new(VaultType.SECRET, collectionId)
+    AddKind.CONTACT -> Routes.LEGACY_NEW
+    AddKind.CONTACT_IMPORT -> Routes.LEGACY_IMPORT
+    AddKind.VOICE -> Routes.RECORDER
+    AddKind.SCAN -> Routes.SCANNER
+    AddKind.FOLDER -> null
 }

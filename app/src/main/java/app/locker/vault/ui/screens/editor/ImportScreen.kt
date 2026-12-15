@@ -79,7 +79,8 @@ private data class PickedMedia(
 @Composable
 fun ImportScreen(
     type: VaultType,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    initialCollectionId: String? = null
 ) {
     require(type == VaultType.PHOTO || type == VaultType.FILE)
     val app = LocalAppContainer.current
@@ -90,7 +91,9 @@ fun ImportScreen(
     var picks by remember { mutableStateOf<List<PickedMedia>>(emptyList()) }
     var preview by remember { mutableStateOf<Bitmap?>(null) }
     var title by remember { mutableStateOf("") }
-    var selectedCollections by remember { mutableStateOf(emptySet<String>()) }
+    var selectedCollections by remember {
+        mutableStateOf(initialCollectionId?.let { setOf(it) } ?: emptySet<String>())
+    }
     var favorite by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }

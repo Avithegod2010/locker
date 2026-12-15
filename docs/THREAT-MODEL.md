@@ -23,7 +23,7 @@ certification and not the result of an external penetration test. See
 | --- | --- |
 | Opportunistic thief with a **locked** device | Argon2id password KDF; no account or remote reset; screenshot protection on by default; optional erase-after-N-attempts; launcher disguise does not bypass the password |
 | Casual snoop with momentary unlocked-device access | Auto-lock, screen-off lock, secure screens, clipboard timeout, per-item biometric gate, per-collection locks (UI gate — see gaps) |
-| Another app on the same device | Android app sandbox; no exported network path; no `INTERNET` permission; Android backup and device transfer disabled |
+| Another app on the same device | Android app sandbox; no exported network path; `INTERNET` is declared but gated by an off-by-default in-app switch; Android backup and device transfer disabled |
 | Offline attacker holding `vault.db`, the file directory, or a `.locker` file | AES-256-GCM with AAD binding item id/type and file id/chunk index/kind; only ciphertext + ids/types/timestamps on disk; per-file keys wrapped by the master key |
 | Attacker with a stolen or modified backup file | Full verification authenticates every record and the end checksum, checks manifest counts and references, and enforces resource limits before mutation |
 | Someone guessing the decoy/hidden password to reach the real vault | Separate vault spaces; constant-time verifier comparison; failed guesses on decoy, hidden and collection paths counted through the real vault's counter with a mutex and synchronously committed counter; progressive backoff |

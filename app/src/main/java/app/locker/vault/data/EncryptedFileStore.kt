@@ -9,6 +9,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.exifinterface.media.ExifInterface
 import app.locker.vault.core.Crypto
+import app.locker.vault.core.SensitiveCacheCleaner
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -380,6 +381,9 @@ class EncryptedFileStore(context: Context, dirName: String = "vault") {
         val safeName = safeFileName(item.fileName.ifBlank { item.title })
         val outputFile = File(shareDir, "${item.id}_${System.currentTimeMillis()}_$safeName").apply {
             parentFile?.mkdirs()
+            // Owner-only permissions inside the app-private cache directory.
+            setReadable(true, true)
+            setWritable(true, true)
         }
         val fileKey = unwrapFileKey(masterKey, item) ?: return@withContext null
         try {
@@ -481,10 +485,9 @@ class EncryptedFileStore(context: Context, dirName: String = "vault") {
     }
 
     fun clearSensitiveCaches() {
-        clearShareCache()
-        File(appContext.cacheDir, "camera").deleteRecursively()
-        File(appContext.cacheDir, "sanitize").deleteRecursively()
-        File(appContext.cacheDir, "restore").deleteRecursively()
+        // Covers the share cache plus editor/scanner/PDF/media working files that an
+        // interrupted session may have left behind. Vault files live in filesDir, never here.
+        SensitiveCacheCleaner.clean(appContext.cacheDir)
     }
 
     fun wipeAll() {

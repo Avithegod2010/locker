@@ -1,5 +1,6 @@
 package app.locker.vault.ui.screens.legacy
 
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -30,6 +31,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -39,6 +41,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,6 +55,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.locker.vault.core.ContactImport
+import app.locker.vault.core.ImportedContact
 import app.locker.vault.data.LegacyContact
 import app.locker.vault.ui.LocalAppContainer
 import app.locker.vault.ui.components.BackTopBar
@@ -61,12 +66,71 @@ import app.locker.vault.ui.components.LockerTextField
 import app.locker.vault.ui.components.ProfileAvatar
 import app.locker.vault.ui.components.avatarBase64FromUri
 import app.locker.vault.ui.theme.BrandCoral
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
-fun LegacyScreen(onBack: () -> Unit, openAddInitially: Boolean = false) {
+fun LegacyScreen(
+    onBack: () -> Unit,
+    openAddInitially: Boolean = false,
+    openImportInitially: Boolean = false
+) {
     val app = LocalAppContainer.current
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
+
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        scope.launch {
+            val imported = withContext(Dispatchers.IO) {
+                val list = ArrayList<ImportedContact>()
+                uris.forEach { uri ->
+                    val text = runCatching {
+                        context.contentResolver.openInputStream(uri)
+                            ?.bufferedReader(Charsets.UTF_8)
+                            ?.use { reader ->
+                                val buffer = CharArray(64 * 1024)
+                                val out = StringBuilder()
+                                var total = 0
+                                while (total < ContactImport.MAX_TEXT_CHARS) {
+                                    val read = reader.read(buffer)
+                                    if (read < 0) break
+                                    out.append(buffer, 0, read)
+                                    total += read
+                                }
+                                out.toString()
+                            }
+                    }.getOrNull().orEmpty()
+                    if (text.isNotBlank()) list += ContactImport.parse(text)
+                }
+                list.distinctBy { it.name.lowercase() + "|" + it.contact.lowercase() }
+                    .take(ContactImport.MAX_CONTACTS)
+            }
+            var saved = 0
+            imported.forEach { contact ->
+                val result = app.repository.addLegacyContact(
+                    name = contact.name,
+                    relationship = contact.relationship,
+                    contact = contact.contact,
+                    notes = contact.notes
+                )
+                if (result.isSuccess) saved++
+            }
+            Toast.makeText(
+                context,
+                if (saved > 0) "Imported $saved contact(s)" else "No contacts found in that file",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+    LaunchedEffect(openImportInitially) {
+        if (openImportInitially) {
+            importLauncher.launch(arrayOf("*/*"))
+        }
+    }
     val contacts by app.repository.legacyContacts.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf<LegacyContact?>(null) }
     var adding by remember { mutableStateOf(openAddInitially) }
@@ -81,6 +145,13 @@ fun LegacyScreen(onBack: () -> Unit, openAddInitially: Boolean = false) {
             title = "Contacts",
             onBack = onBack,
             actions = {
+                IconButton(onClick = { importLauncher.launch(arrayOf("*/*")) }) {
+                    Icon(
+                        Icons.Rounded.FileOpen,
+                        contentDescription = "Import contacts",
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
+                }
                 IconButton(onClick = { adding = true }) {
                     Icon(
                         Icons.Rounded.Add,

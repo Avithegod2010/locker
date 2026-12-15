@@ -1,6 +1,6 @@
 # Security Policy
 
-Locker is a local-only vault. It has no account system, no cloud service, no analytics, and no `INTERNET` permission. Security issues are handled through GitHub's private vulnerability reporting.
+Locker is a local-only vault. It has no account system, no cloud service and no analytics. An `INTERNET` permission is declared but network access is off by default and gated by an in-app switch; it is used only for update checks/downloads and an explicit cloud-backup folder. Security issues are handled through GitHub's private vulnerability reporting.
 
 ## Reporting
 
@@ -50,12 +50,19 @@ never protect real vault data.
 
 ## Autofill associations
 
-Because the app is offline and cannot prove domain ownership, a saved website is
-trusted only when the canonical host exactly equals the requesting package name,
-or its reversed DNS labels do. There is no package-tail, parent-domain,
-subdomain or wildcard trust, and no dataset is offered for an unverified or
-local/private destination. Locked collections and biometric-gated items are
-excluded.
+Because the app is offline and cannot prove domain ownership, a native app is
+trusted only when the canonical host exactly equals its package name or reversed
+DNS labels. There is no package-tail, parent-domain, subdomain or wildcard trust,
+and no dataset is offered for an unverified or local/private destination. A
+website-like package name is **not** treated as proof of ownership. For apps that
+do not match, the user can explicitly approve an association in Security →
+Privacy; Locker records the app's signing-certificate fingerprint at approval and
+checks it again on every request, so a repackaged or updated app under a
+different key loses the association automatically. In a browser/WebView the
+visited origin is used, never the browser's package name. If the vault is locked,
+Locker offers one non-secret "Unlock Locker" action; datasets are built only by
+the authentication activity after the real vault key is verified. Locked
+collections, archived/deleted items and biometric-gated items stay excluded.
 
 ## Sample-only vaults
 
@@ -74,8 +81,11 @@ migration prompt is declined.
   protect real vault data.
 - Collection locks are enforced in the UI, not cryptographically: there is no
   second key for a locked collection.
-- Temporary decrypted files used for viewing/sharing live in app-private cache;
-  deletion on flash is not physical erasure.
+- Temporary decrypted files used for an explicit external action (share/export,
+  PDF tools, camera capture, scans, media trim/export and image editing) live in
+  the app-private cache. They are removed on normal completion, on failure, on
+  lock, at app start and on wipe; deletion on flash is not physical erasure, and
+  a kill between write and cleanup can leave a file until the next launch.
 - No independent audit or external penetration test has been performed, and
   1.12.0 has not yet been verified on a device. See
   [docs/SECURITY-AUDIT.md](docs/SECURITY-AUDIT.md) and

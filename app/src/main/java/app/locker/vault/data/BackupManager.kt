@@ -42,7 +42,8 @@ data class BackupSummary(
     val collectionsRestored: Int,
     val filesRestored: Int,
     val replaced: Boolean,
-    val biometricReEnrollNeeded: Boolean = false
+    val biometricReEnrollNeeded: Boolean = false,
+    val devicePreferencesApplied: Boolean = false
 )
 
 /**

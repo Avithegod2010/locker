@@ -52,15 +52,37 @@ object SettingsBackup {
     fun encodeBytes(settings: AppSettings): ByteArray =
         encode(settings).toString().toByteArray(Charsets.UTF_8)
 
+
+    /**
+     * Security and connectivity preferences are deliberately NOT applied unless the user opted
+     * in for this specific restore. Restoring `networkEnabled` or `autoBackupEnabled` silently
+     * would turn on connectivity/backup on a device the user never configured; restoring a weaker
+     * screenshot or auto-lock policy would downgrade a device that was deliberately hardened.
+     */
+    val DEVICE_PREFERENCE_KEYS = setOf(
+        "blockScreenshots", "autoLockSeconds", "clipboardClearSeconds",
+        "autoPurgeTrash", "autoBackupEnabled", "autoBackupKeep", "networkEnabled"
+    )
+
+    fun requiresConsent(key: String): Boolean = key in DEVICE_PREFERENCE_KEYS
+
     /**
      * Applies a decoded settings record. Unknown/missing keys are ignored so backups from
      * older or newer versions remain safe. Values are clamped to the ranges the UI accepts.
      */
-    fun apply(preferences: AppPreferences, json: JSONObject?): RestoredSettings {
+    fun apply(
+        preferences: AppPreferences,
+        json: JSONObject?,
+        applyDevicePreferences: Boolean = false
+    ): RestoredSettings {
         if (json == null || json.optInt("version", -1) != VERSION) {
             return RestoredSettings(false, false, emptyList())
         }
         val notes = mutableListOf<String>()
+        val deviceConsent = applyDevicePreferences
+        if (!deviceConsent && DEVICE_PREFERENCE_KEYS.any(json::has)) {
+            notes += "Security and network preferences from the backup were not applied."
+        }
         runCatching {
             if (json.has("themeMode")) {
                 preferences.setThemeMode(ThemeMode.from(json.optString("themeMode")))
@@ -87,13 +109,13 @@ object SettingsBackup {
             if (json.has("trueBlack")) {
                 preferences.setTrueBlack(json.optBoolean("trueBlack"))
             }
-            if (json.has("blockScreenshots")) {
+            if (deviceConsent && json.has("blockScreenshots")) {
                 preferences.setBlockScreenshots(json.optBoolean("blockScreenshots", true))
             }
-            if (json.has("autoLockSeconds")) {
+            if (deviceConsent && json.has("autoLockSeconds")) {
                 preferences.setAutoLockSeconds(json.optInt("autoLockSeconds", 60).coerceIn(0, 3600))
             }
-            if (json.has("clipboardClearSeconds")) {
+            if (deviceConsent && json.has("clipboardClearSeconds")) {
                 preferences.setClipboardClearSeconds(
                     json.optInt("clipboardClearSeconds", 30).coerceIn(5, 300)
                 )
@@ -104,7 +126,7 @@ object SettingsBackup {
             if (json.has("haptics")) {
                 preferences.setHaptics(json.optBoolean("haptics", true))
             }
-            if (json.has("autoPurgeTrash")) {
+            if (deviceConsent && json.has("autoPurgeTrash")) {
                 preferences.setAutoPurgeTrash(json.optBoolean("autoPurgeTrash", true))
             }
             if (json.has("generatorLength")) {
@@ -119,7 +141,7 @@ object SettingsBackup {
             if (json.has("generatorNoAmbiguous")) {
                 preferences.setGeneratorNoAmbiguous(json.optBoolean("generatorNoAmbiguous", true))
             }
-            if (json.has("autoBackupEnabled")) {
+            if (deviceConsent && json.has("autoBackupEnabled")) {
                 // The destination is device-specific; leave it unset so the user can pick again.
                 preferences.setAutoBackupEnabled(json.optBoolean("autoBackupEnabled", false))
                 if (json.optBoolean("autoBackupEnabled", false) &&
@@ -129,10 +151,10 @@ object SettingsBackup {
                     notes += "Automatic backup stayed off until a folder is chosen on this device."
                 }
             }
-            if (json.has("autoBackupKeep")) {
+            if (deviceConsent && json.has("autoBackupKeep")) {
                 preferences.setAutoBackupKeep(json.optInt("autoBackupKeep", 5))
             }
-            if (json.has("networkEnabled")) {
+            if (deviceConsent && json.has("networkEnabled")) {
                 preferences.setNetworkEnabled(json.optBoolean("networkEnabled", false))
             }
             if (json.has("homeFolderOnly")) {

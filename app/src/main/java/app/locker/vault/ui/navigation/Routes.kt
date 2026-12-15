@@ -11,6 +11,7 @@ object Routes {
     const val ARCHIVE = "archive"
     const val LEGACY = "legacy"
     const val LEGACY_NEW = "legacy/new"
+    const val LEGACY_IMPORT = "legacy/import"
     const val ACCOUNT = "account"
     const val SETTINGS = "settings"
     const val SECURITY = "security"
@@ -38,6 +39,8 @@ object Routes {
     const val SLIDESHOW = "slideshow"
     const val IMPORT_PHOTO = "import/photo"
     const val IMPORT_FILE = "import/file"
+    const val IMPORT_PHOTO_ROUTE = "import/photo?collectionId={collectionId}"
+    const val IMPORT_FILE_ROUTE = "import/file?collectionId={collectionId}"
 
     const val ITEM = "item/{id}"
     const val EDIT = "edit/{id}"
@@ -48,6 +51,7 @@ object Routes {
     const val REDACT = "redact/{id}"
     const val TRANSFER_QR = "transfer-qr/{id}"
     const val NEW = "new/{type}"
+    const val NEW_ROUTE = "new/{type}?collectionId={collectionId}"
 
     fun item(id: String): String = "item/$id"
     fun edit(id: String): String = "edit/$id"
@@ -57,6 +61,14 @@ object Routes {
     fun editImage(id: String): String = "edit-image/$id"
     fun redact(id: String): String = "redact/$id"
     fun transferQr(id: String): String = "transfer-qr/$id"
-    fun new(type: VaultType): String = "new/${type.name}"
+    fun new(type: VaultType, collectionId: String? = null): String =
+        "new/${type.name}" + collectionQuery(collectionId)
+    fun importPhoto(collectionId: String? = null): String =
+        IMPORT_PHOTO + collectionQuery(collectionId)
+    fun importFile(collectionId: String? = null): String =
+        IMPORT_FILE + collectionQuery(collectionId)
+
+    private fun collectionQuery(collectionId: String?): String =
+        collectionId?.takeIf { it.isNotBlank() }?.let { "?collectionId=${Uri.encode(it)}" }.orEmpty()
     fun themeEditor(id: String?): String = "theme-editor/${id ?: "new"}"
 }

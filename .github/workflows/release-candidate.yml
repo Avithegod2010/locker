@@ -103,14 +103,16 @@ jobs:
           }
           cp "$APK" "Locker-${EXPECTED_VERSION}-rc.apk"
 
-      - name: Verify offline permission set
+      - name: Verify permission set
         run: |
           set -euo pipefail
           AAPT=$(find "$ANDROID_HOME/build-tools" -name aapt2 -type f | sort | tail -1)
           PERMS=$("$AAPT" dump permissions "Locker-${EXPECTED_VERSION}-rc.apk" || true)
           echo "$PERMS"
-          if echo "$PERMS" | grep -qiE 'android\.permission\.(INTERNET|ACCESS_NETWORK_STATE)'; then
-            echo "::error::Release candidate requests a network permission"
+          # INTERNET and ACCESS_NETWORK_STATE are intentional: the optional update checker uses
+          # them, and it stays off unless the user enables update checks. Reject anything wider.
+          if echo "$PERMS" | grep -qiE 'android\.permission\.(CHANGE_NETWORK_STATE|ACCESS_WIFI_STATE|CHANGE_WIFI_STATE|ACCESS_FINE_LOCATION|ACCESS_COARSE_LOCATION|READ_SMS|SEND_SMS|RECEIVE_SMS|READ_CONTACTS|WRITE_CONTACTS|READ_CALL_LOG|WRITE_CALL_LOG|CALL_PHONE|PROCESS_OUTGOING_CALLS|READ_PHONE_STATE|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|MANAGE_EXTERNAL_STORAGE|QUERY_ALL_PACKAGES)'; then
+            echo "::error::Release candidate requests a permission it should not need"
             exit 1
           fi
 

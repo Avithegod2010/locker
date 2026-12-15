@@ -4,6 +4,12 @@ This file is the record for automated and manual checks. Results below were
 executed locally on 2026-12-06; nothing here implies a device run or a GitHub
 Actions run. Do not read a listed suite as a device verification.
 
+**Current policy (Dec 2026):** compilation and unit tests run on the private
+`Avithegod2010/APK-Builder` through `cloud-apk`; the local Gradle commands below
+are historical and must not be used. The focused security review, its new test
+suites and its verification status are in
+[SECURITY-REVIEW-DEC-2026.md](SECURITY-REVIEW-DEC-2026.md).
+
 ## Unit test suites under `app/src/test`
 
 Cryptography and encoding:

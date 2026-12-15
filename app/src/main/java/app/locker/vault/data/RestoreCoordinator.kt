@@ -94,8 +94,16 @@ class RestoreCoordinator(
             // that launched it leaving composition (which previously rolled the whole fresh
             // restore back and returned the user to the welcome screen).
             withContext(NonCancellable + Dispatchers.IO) {
+                var hadVaultAtStart = false
                 try {
                     recoverIfNeeded()
+                    hadVaultAtStart = keyMaterialStore.hasVault()
+                    if (request.kind == RestoreKind.FRESH_INSTALL) {
+                        check(!keyMaterialStore.hasVault()) {
+                            "A vault already exists. Use \"Merge into this vault\" or " +
+                                "\"Replace this vault\" in Settings."
+                        }
+                    }
                     prepareStaging()
                     // Copy once, then verify and extract from that same local file. A content
                     // provider that returned different bytes on a second open cannot swap a
@@ -148,9 +156,9 @@ class RestoreCoordinator(
                     // when no original vault was at risk. A cancelled coroutine is not a restore
                     // failure and must never delete a freshly adopted vault.
                     if (request.kind == RestoreKind.FRESH_INSTALL &&
+                        !hadVaultAtStart &&
                         RestoreFailurePolicy.shouldDiscardFreshInstall(t)
                     ) {
-                        if (t is CancellationException) throw t
                         withContext(NonCancellable) { runCatching { discardFreshInstall() } }
                     }
                     if (t is CancellationException) throw t

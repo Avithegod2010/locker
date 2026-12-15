@@ -32,14 +32,16 @@ enum class RestoreRecoveryAction {
 
 /** Pure decision table for recovering from an interrupted or failed restore. */
 object RestoreRecovery {
-    fun actionFor(journal: RestoreJournal?): RestoreRecoveryAction = when {
-        journal == null -> RestoreRecoveryAction.CLEAN_STAGING
-        !journal.needsRecovery -> RestoreRecoveryAction.DELETE_STAGING
-        journal.operation == "fresh_install" -> RestoreRecoveryAction.DISCARD_FRESH_INSTALL
-        journal.phase == RestorePhase.STAGED -> RestoreRecoveryAction.DELETE_STAGING
-        journal.phase == RestorePhase.DB_SWAPPED -> RestoreRecoveryAction.RESTORE_DB_BACKUP
-        journal.phase == RestorePhase.FILES_SWAPPED -> RestoreRecoveryAction.RESTORE_FILE_BACKUP
-        else -> RestoreRecoveryAction.DELETE_STAGING
+    fun actionFor(journal: RestoreJournal?): RestoreRecoveryAction {
+        if (journal == null) return RestoreRecoveryAction.CLEAN_STAGING
+        return when {
+            !journal.needsRecovery -> RestoreRecoveryAction.DELETE_STAGING
+            journal.operation == "fresh_install" -> RestoreRecoveryAction.DISCARD_FRESH_INSTALL
+            journal.phase == RestorePhase.STAGED -> RestoreRecoveryAction.DELETE_STAGING
+            journal.phase == RestorePhase.DB_SWAPPED -> RestoreRecoveryAction.RESTORE_DB_BACKUP
+            journal.phase == RestorePhase.FILES_SWAPPED -> RestoreRecoveryAction.RESTORE_FILE_BACKUP
+            else -> RestoreRecoveryAction.DELETE_STAGING
+        }
     }
 }
 

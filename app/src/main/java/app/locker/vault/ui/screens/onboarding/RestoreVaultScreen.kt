@@ -190,7 +190,7 @@ fun RestoreVaultScreen(onBack: () -> Unit) {
                 Spacer(Modifier.height(16.dp))
                 LockerTextField(
                     value = backupPassword,
-                    onValueChange = { backupPassword = it },
+                    onValueChange = { backupPassword = it; error = null },
                     placeholder = "Backup password",
                     label = "2 · Backup password",
                     isSensitive = true,

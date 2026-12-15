@@ -31,8 +31,7 @@ class RestoreRecoveryTest {
         for (phase in listOf(
             RestorePhase.STAGED,
             RestorePhase.DB_SWAPPED,
-            RestorePhase.FILES_SWAPPED,
-            RestorePhase.COMMITTED
+            RestorePhase.FILES_SWAPPED
         )) {
             val journal = RestoreJournal.at("fresh_install", phase)
             assertEquals(
@@ -40,6 +39,11 @@ class RestoreRecoveryTest {
                 RestoreRecovery.actionFor(journal)
             )
         }
+        // A committed fresh install is kept; only its temporary staging is removed.
+        assertEquals(
+            RestoreRecoveryAction.DELETE_STAGING,
+            RestoreRecovery.actionFor(RestoreJournal.at("fresh_install", RestorePhase.COMMITTED))
+        )
     }
 
     @Test

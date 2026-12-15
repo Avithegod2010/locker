@@ -4,6 +4,8 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -72,6 +74,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -82,6 +85,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.locker.vault.BuildConfig
 import app.locker.vault.R
+import app.locker.vault.core.AppIconStyle
+import app.locker.vault.core.DisguiseManager
 import app.locker.vault.core.Formatting
 import app.locker.vault.core.SortMode
 import app.locker.vault.data.VaultProfile
@@ -107,6 +112,7 @@ fun AppearanceSettingsScreen(
     onOpenThemeEditor: (String?) -> Unit = {}
 ) {
     val app = LocalAppContainer.current
+    val context = LocalContext.current
     val settings by app.preferences.settings.collectAsStateWithLifecycle()
     val dynamicSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val systemDark = isSystemInDarkTheme()
@@ -150,6 +156,16 @@ fun AppearanceSettingsScreen(
                 }
             )
         }
+
+        SettingsSectionTitle("App icon")
+        AppIconPicker(
+            selected = settings.appIconStyle,
+            onSelect = { style ->
+                app.preferences.setAppIconStyle(style)
+                DisguiseManager.apply(context, app.preferences.settings.value.disguiseMode, style)
+                DisguiseManager.refresh(context, app.preferences.settings.value.disguiseMode, style)
+            }
+        )
 
         SettingsSectionTitle("Light")
         ThemeGrid(themes = lightThemes, activeId = active.id, onSelect = ::select)
@@ -214,6 +230,99 @@ fun AppearanceSettingsScreen(
         }
 
         Spacer(Modifier.height(36.dp))
+    }
+}
+
+@Composable
+private fun AppIconPicker(selected: String, onSelect: (String) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        AppIconChoice(
+            label = "Blue",
+            hint = "Default",
+            background = R.drawable.ic_launcher_background,
+            foreground = R.drawable.ic_launcher_foreground,
+            selected = selected == AppIconStyle.ID_BLUE,
+            modifier = Modifier.weight(1f),
+            onClick = { onSelect(AppIconStyle.ID_BLUE) }
+        )
+        AppIconChoice(
+            label = "Dark",
+            hint = "Black and grey",
+            background = R.drawable.ic_launcher_dark_background,
+            foreground = R.drawable.ic_launcher_dark_foreground,
+            selected = selected == AppIconStyle.ID_DARK,
+            modifier = Modifier.weight(1f),
+            onClick = { onSelect(AppIconStyle.ID_DARK) }
+        )
+    }
+}
+
+@Composable
+private fun AppIconChoice(
+    label: String,
+    hint: String,
+    background: Int,
+    foreground: Int,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(22.dp),
+        color = if (selected) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainer
+        },
+        border = if (selected) {
+            BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+        } else {
+            null
+        },
+        modifier = modifier
+    ) {
+        Column(
+            Modifier.padding(14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(
+                Modifier
+                    .size(64.dp)
+                    .clip(RoundedCornerShape(18.dp))
+            ) {
+                Image(
+                    painter = painterResource(background),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+                Image(
+                    painter = painterResource(foreground),
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                label,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = if (selected) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                }
+            )
+            Text(
+                hint,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (selected) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
+            )
+        }
     }
 }
 

@@ -93,6 +93,21 @@
                 android:resource="@xml/shortcuts" />
         </activity>
 
+        <!-- Alternate real Locker icon. MainActivity is the default blue icon. -->
+        <activity-alias
+            android:name=".AliasIconDark"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_dark"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_dark"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
         <!-- Launcher disguises: exactly one of these is enabled alongside MainActivity. -->
         <activity-alias
             android:name=".AliasCalculator"

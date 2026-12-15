@@ -125,7 +125,12 @@ import app.locker.vault.core.CollectionLocks
 import app.locker.vault.core.Formatting
 import app.locker.vault.data.VaultCollection
 import app.locker.vault.data.VaultItem
+import app.locker.vault.core.MediaKind
+import app.locker.vault.core.MetadataField
+import app.locker.vault.core.ShareMetadata
 import app.locker.vault.ui.LocalAppContainer
+import app.locker.vault.ui.components.MetadataPromptRequest
+import app.locker.vault.ui.components.ShareMetadataSheet
 import app.locker.vault.ui.components.ThumbnailCache
 import app.locker.vault.ui.components.decodeSampledBitmap
 import app.locker.vault.ui.components.findFragmentActivity
@@ -994,6 +999,9 @@ private fun GalleryViewer(
     var menuFor by remember { mutableStateOf<VaultItem?>(null) }
     var showMenu by remember { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
+    var metadataPrompt by remember { mutableStateOf<MetadataPromptRequest?>(null) }
+    var pendingExportItem by remember { mutableStateOf<VaultItem?>(null) }
+    var pendingExportRemove by remember { mutableStateOf<Set<MetadataField>>(emptySet()) }
 
     val current = items.getOrNull(pagerState.currentPage)
     val exportLauncher = rememberLauncherForActivityResult(
@@ -1002,23 +1010,26 @@ private fun GalleryViewer(
         )
     ) { uri ->
         app.session.endExternalActivity()
-        val item = current ?: return@rememberLauncherForActivityResult
+        val item = pendingExportItem ?: current ?: return@rememberLauncherForActivityResult
+        val remove = pendingExportRemove
+        pendingExportItem = null
+        pendingExportRemove = emptySet()
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             runCatching {
                 context.contentResolver.openOutputStream(uri)?.use { output ->
-                    app.repository.exportFile(item, output)
+                    app.repository.exportShareCopy(item, remove, output)
                 }
             }
         }
     }
 
-    fun share(item: VaultItem) {
+    fun performShare(item: VaultItem, remove: Set<MetadataField>) {
         if (sharing) return
         sharing = true
         app.session.beginExternalActivity()
         scope.launch {
-            val file = runCatching { app.repository.decryptToShareCache(item) }.getOrNull()
+            val file = runCatching { app.repository.prepareShareCopy(item, remove) }.getOrNull()
             sharing = false
             if (file == null) {
                 app.session.endExternalActivity()
@@ -1039,6 +1050,60 @@ private fun GalleryViewer(
             }
             delay(60_000)
             app.session.endExternalActivity()
+        }
+    }
+
+    fun startShare(item: VaultItem) {
+        val kind = ShareMetadata.kindFor(item.mimeType, item.isImage, item.isVideo)
+        val prefs = app.preferences
+        val settings = prefs.settings.value
+        when {
+            kind != MediaKind.OTHER && ShareMetadata.asks(settings, kind) -> {
+                metadataPrompt = MetadataPromptRequest(
+                    kind = kind,
+                    initial = ShareMetadata.defaults(settings, kind),
+                    title = "Remove metadata before sharing?",
+                    confirmLabel = "Share",
+                    allowRemember = true
+                ) { fields, remember ->
+                    if (remember) ShareMetadata.remember(prefs, kind, fields)
+                    performShare(item, fields)
+                }
+            }
+            kind != MediaKind.OTHER -> performShare(item, ShareMetadata.defaults(settings, kind))
+            else -> performShare(item, emptySet())
+        }
+    }
+
+    fun startExport(item: VaultItem) {
+        val kind = ShareMetadata.kindFor(item.mimeType, item.isImage, item.isVideo)
+        val prefs = app.preferences
+        val settings = prefs.settings.value
+        fun launch(fields: Set<MetadataField>) {
+            pendingExportItem = item
+            pendingExportRemove = fields
+            app.session.beginExternalActivity()
+            exportLauncher.launch(
+                item.fileName.ifBlank {
+                    if (item.isVideo) "Locker video.mp4" else "Locker photo.jpg"
+                }
+            )
+        }
+        when {
+            kind != MediaKind.OTHER && ShareMetadata.asks(settings, kind) -> {
+                metadataPrompt = MetadataPromptRequest(
+                    kind = kind,
+                    initial = ShareMetadata.defaults(settings, kind),
+                    title = "Remove metadata before exporting?",
+                    confirmLabel = "Export",
+                    allowRemember = true
+                ) { fields, remember ->
+                    if (remember) ShareMetadata.remember(prefs, kind, fields)
+                    launch(fields)
+                }
+            }
+            kind != MediaKind.OTHER -> launch(ShareMetadata.defaults(settings, kind))
+            else -> launch(emptySet())
         }
     }
 
@@ -1136,21 +1201,14 @@ private fun GalleryViewer(
                         )
                         DropdownMenuItem(
                             text = { Text("Share") },
-                            onClick = { showMenu = false; menuFor?.let { share(it) } }
+                            onClick = { showMenu = false; menuFor?.let { startShare(it) } }
                         )
                         DropdownMenuItem(
                             text = { Text("Export a decrypted copy") },
                             onClick = {
                                 val target = menuFor
                                 showMenu = false
-                                if (target != null) {
-                                    app.session.beginExternalActivity()
-                                    exportLauncher.launch(
-                                        target.fileName.ifBlank {
-                                            if (target.isVideo) "Locker video.mp4" else "Locker photo.jpg"
-                                        }
-                                    )
-                                }
+                                if (target != null) startExport(target)
                             }
                         )
                         DropdownMenuItem(
@@ -1196,17 +1254,16 @@ private fun GalleryViewer(
             collections = collections,
             onDismiss = { detailsFor = null },
             onFavourite = { scope.launch { app.repository.toggleFavorite(item) } },
-            onShare = { detailsFor = null; share(item) },
+            onShare = { detailsFor = null; startShare(item) },
             onExport = {
                 detailsFor = null
-                app.session.beginExternalActivity()
-                exportLauncher.launch(
-                    item.fileName.ifBlank {
-                        if (item.isVideo) "Locker video.mp4" else "Locker photo.jpg"
-                    }
-                )
+                startExport(item)
             }
         )
+    }
+
+    metadataPrompt?.let { prompt ->
+        ShareMetadataSheet(request = prompt, onDismiss = { metadataPrompt = null })
     }
 }
 

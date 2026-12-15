@@ -49,6 +49,7 @@ import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StickyNote2
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -88,6 +89,9 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.locker.vault.BiometricAuthActivity
 import app.locker.vault.core.Formatting
+import app.locker.vault.core.MediaKind
+import app.locker.vault.core.MetadataField
+import app.locker.vault.core.ShareMetadata
 import app.locker.vault.core.Totp
 import app.locker.vault.data.ExpiryBucket
 import app.locker.vault.data.ItemHistoryEntry
@@ -100,6 +104,8 @@ import app.locker.vault.ui.components.BackTopBar
 import app.locker.vault.ui.components.IconTile
 import app.locker.vault.ui.components.ItemIcon
 import app.locker.vault.ui.components.ItemThumbnail
+import app.locker.vault.ui.components.MetadataPromptRequest
+import app.locker.vault.ui.components.ShareMetadataSheet
 import app.locker.vault.ui.components.accent
 import app.locker.vault.ui.components.decodeSampledBitmap
 import app.locker.vault.ui.components.icon
@@ -139,6 +145,8 @@ fun ItemDetailScreen(
     var revealFields by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmShare by remember { mutableStateOf(false) }
+    var metadataPrompt by remember { mutableStateOf<MetadataPromptRequest?>(null) }
+    var pendingExportRemove by remember { mutableStateOf<Set<MetadataField>>(emptySet()) }
     var busy by remember { mutableStateOf(false) }
     var photoPreview by remember { mutableStateOf<Bitmap?>(null) }
     var revealHistory by remember { mutableStateOf(false) }
@@ -177,10 +185,12 @@ fun ItemDetailScreen(
         }
         if (uri == null) return@rememberLauncherForActivityResult
         busy = true
+        val remove = pendingExportRemove
+        pendingExportRemove = emptySet()
         scope.launch {
             val ok = runCatching {
                 context.contentResolver.openOutputStream(uri)?.use { output ->
-                    app.repository.exportFile(current, output)
+                    app.repository.exportShareCopy(current, remove, output)
                 } ?: false
             }.getOrDefault(false)
             busy = false
@@ -252,18 +262,68 @@ fun ItemDetailScreen(
         }
     }
 
-    fun openFile() {
+    fun performOpen(target: VaultItem, remove: Set<MetadataField>) {
         app.session.beginExternalActivity()
         busy = true
         scope.launch {
-            val file = runCatching { app.repository.decryptToShareCache(item) }.getOrNull()
+            val file = runCatching { app.repository.prepareShareCopy(target, remove) }.getOrNull()
             busy = false
             if (file == null) {
                 app.session.endExternalActivity()
-                android.widget.Toast.makeText(context, "Could not open file", android.widget.Toast.LENGTH_SHORT).show()
+                android.widget.Toast.makeText(
+                    context,
+                    "Could not open file",
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
                 return@launch
             }
-            shareIntent(context, item, file, view = true)
+            shareIntent(context, target, file, view = true)
+            scope.launch {
+                delay(60_000)
+                app.session.endExternalActivity()
+            }
+        }
+    }
+
+    fun openFile() {
+        val current = item ?: return
+        val kind = ShareMetadata.kindFor(current.mimeType, current.isImage, current.isVideo)
+        val prefs = app.preferences
+        val settings = prefs.settings.value
+        when {
+            kind != MediaKind.OTHER && ShareMetadata.asks(settings, kind) -> {
+                metadataPrompt = MetadataPromptRequest(
+                    kind = kind,
+                    initial = ShareMetadata.defaults(settings, kind),
+                    title = "Remove metadata before opening?",
+                    confirmLabel = "Open",
+                    allowRemember = true
+                ) { fields, remember ->
+                    if (remember) ShareMetadata.remember(prefs, kind, fields)
+                    performOpen(current, fields)
+                }
+            }
+            kind != MediaKind.OTHER -> performOpen(current, ShareMetadata.defaults(settings, kind))
+            else -> performOpen(current, emptySet())
+        }
+    }
+
+    fun performShare(target: VaultItem, remove: Set<MetadataField>) {
+        app.session.beginExternalActivity()
+        busy = true
+        scope.launch {
+            val file = runCatching { app.repository.prepareShareCopy(target, remove) }.getOrNull()
+            busy = false
+            if (file == null) {
+                app.session.endExternalActivity()
+                android.widget.Toast.makeText(
+                    context,
+                    "Could not prepare file",
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+                return@launch
+            }
+            shareIntent(context, target, file, view = false)
             scope.launch {
                 delay(60_000)
                 app.session.endExternalActivity()
@@ -272,21 +332,101 @@ fun ItemDetailScreen(
     }
 
     fun shareFile() {
-        app.session.beginExternalActivity()
-        busy = true
-        scope.launch {
-            val file = runCatching { app.repository.decryptToShareCache(item) }.getOrNull()
-            busy = false
-            if (file == null) {
-                app.session.endExternalActivity()
-                android.widget.Toast.makeText(context, "Could not prepare file", android.widget.Toast.LENGTH_SHORT).show()
-                return@launch
+        val current = item ?: return
+        val kind = ShareMetadata.kindFor(current.mimeType, current.isImage, current.isVideo)
+        val prefs = app.preferences
+        val settings = prefs.settings.value
+        when {
+            kind != MediaKind.OTHER && ShareMetadata.asks(settings, kind) -> {
+                metadataPrompt = MetadataPromptRequest(
+                    kind = kind,
+                    initial = ShareMetadata.defaults(settings, kind),
+                    title = "Remove metadata before sharing?",
+                    confirmLabel = "Share",
+                    allowRemember = true
+                ) { fields, remember ->
+                    if (remember) ShareMetadata.remember(prefs, kind, fields)
+                    performShare(current, fields)
+                }
             }
-            shareIntent(context, item, file, view = false)
-            scope.launch {
-                delay(60_000)
-                app.session.endExternalActivity()
+            kind != MediaKind.OTHER -> performShare(current, ShareMetadata.defaults(settings, kind))
+            else -> performShare(current, emptySet())
+        }
+    }
+
+    fun requestStripStored() {
+        val current = item ?: return
+        val kind = ShareMetadata.kindFor(current.mimeType, current.isImage, current.isVideo)
+        if (kind == MediaKind.OTHER) return
+        metadataPrompt = MetadataPromptRequest(
+            kind = kind,
+            initial = ShareMetadata.allFields(kind),
+            title = if (kind == MediaKind.PHOTO) {
+                "Remove metadata from this photo?"
+            } else {
+                "Remove metadata from this video?"
+            },
+            confirmLabel = "Remove",
+            allowRemember = false
+        ) { fields, _ ->
+            if (fields.isEmpty()) {
+                android.widget.Toast.makeText(
+                    context,
+                    "Choose at least one detail to remove",
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+            } else {
+                busy = true
+                scope.launch {
+                    val result = runCatching { app.repository.stripItemMetadata(current, fields) }
+                    busy = false
+                    result.onSuccess {
+                        android.widget.Toast.makeText(
+                            context,
+                            "Metadata removed",
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    }.onFailure {
+                        android.widget.Toast.makeText(
+                            context,
+                            it.message ?: "Could not remove metadata",
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
             }
+        }
+    }
+
+    fun startExport() {
+        val current = item ?: return
+        val kind = ShareMetadata.kindFor(current.mimeType, current.isImage, current.isVideo)
+        val prefs = app.preferences
+        val settings = prefs.settings.value
+        fun launch(fields: Set<MetadataField>) {
+            pendingExportRemove = fields
+            app.session.beginExternalActivity()
+            exportLauncher.launch(
+                current.fileName.ifBlank {
+                    "${current.title}.${if (current.mimeType.contains("pdf")) "pdf" else "bin"}"
+                }
+            )
+        }
+        when {
+            kind != MediaKind.OTHER && ShareMetadata.asks(settings, kind) -> {
+                metadataPrompt = MetadataPromptRequest(
+                    kind = kind,
+                    initial = ShareMetadata.defaults(settings, kind),
+                    title = "Remove metadata before exporting?",
+                    confirmLabel = "Export",
+                    allowRemember = true
+                ) { fields, remember ->
+                    if (remember) ShareMetadata.remember(prefs, kind, fields)
+                    launch(fields)
+                }
+            }
+            kind != MediaKind.OTHER -> launch(ShareMetadata.defaults(settings, kind))
+            else -> launch(emptySet())
         }
     }
 
@@ -365,7 +505,7 @@ fun ItemDetailScreen(
                                     leadingIcon = { Icon(Icons.Rounded.Share, contentDescription = null) },
                                     onClick = {
                                         menuOpen = false
-                                        confirmShare = true
+                                        if (item.isImage || item.isVideo) shareFile() else confirmShare = true
                                     }
                                 )
                                 DropdownMenuItem(
@@ -373,14 +513,29 @@ fun ItemDetailScreen(
                                     leadingIcon = { Icon(Icons.Rounded.Download, contentDescription = null) },
                                     onClick = {
                                         menuOpen = false
-                                        app.session.beginExternalActivity()
-                                        exportLauncher.launch(
-                                            item.fileName.ifBlank {
-                                                "${item.title}.${if (item.mimeType.contains("pdf")) "pdf" else "bin"}"
-                                            }
-                                        )
+                                        startExport()
                                     }
                                 )
+                                if (item.isImage || item.isVideo) {
+                                    DropdownMenuItem(
+                                        text = { Text("Open with another app") },
+                                        leadingIcon = {
+                                            Icon(Icons.Rounded.OpenInNew, contentDescription = null)
+                                        },
+                                        onClick = {
+                                            menuOpen = false
+                                            openFile()
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Remove metadata") },
+                                        leadingIcon = { Icon(Icons.Rounded.Tune, contentDescription = null) },
+                                        onClick = {
+                                            menuOpen = false
+                                            requestStripStored()
+                                        }
+                                    )
+                                }
                             } else {
                                 DropdownMenuItem(
                                     text = { Text("Encrypted QR transfer") },
@@ -493,13 +648,11 @@ fun ItemDetailScreen(
                                     else -> openFile()
                                 }
                             },
-                            onShare = { confirmShare = true },
-                            onExport = {
-                                app.session.beginExternalActivity()
-                                exportLauncher.launch(
-                                    item.fileName.ifBlank { "${item.title}.bin" }
-                                )
-                            }
+                            onShare = {
+                                if (item.isImage || item.isVideo) shareFile() else confirmShare = true
+                            },
+                            onExport = { startExport() },
+                            onRemoveMetadata = { requestStripStored() }
                         )
                     }
                 }
@@ -808,6 +961,10 @@ fun ItemDetailScreen(
                 TextButton(onClick = { confirmShare = false }) { Text("Cancel") }
             }
         )
+    }
+
+    metadataPrompt?.let { prompt ->
+        ShareMetadataSheet(request = prompt, onDismiss = { metadataPrompt = null })
     }
 
     if (restoreEntry != null) {
@@ -1564,7 +1721,8 @@ private fun FileDetail(
     preview: Bitmap?,
     onOpen: () -> Unit,
     onShare: () -> Unit,
-    onExport: () -> Unit
+    onExport: () -> Unit,
+    onRemoveMetadata: () -> Unit = {}
 ) {
     if (item.isVideo) {
         Surface(
@@ -1726,6 +1884,33 @@ private fun FileDetail(
             onClick = onExport,
             modifier = Modifier.weight(1f)
         )
+    }
+    if (item.isImage || item.isVideo) {
+        Spacer(Modifier.height(9.dp))
+        Surface(
+            onClick = onRemoveMetadata,
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    Icons.Rounded.Tune,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(9.dp))
+                Text(
+                    "Remove metadata",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+        }
     }
 }
 

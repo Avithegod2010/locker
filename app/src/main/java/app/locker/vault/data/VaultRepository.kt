@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import app.locker.vault.core.AppPreferences
 import app.locker.vault.core.Crypto
+import app.locker.vault.core.MetadataField
 import app.locker.vault.core.SessionManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -655,6 +656,67 @@ class VaultRepository(
             files.decryptToShareCache(key, item)
         } finally {
             Crypto.wipe(key)
+        }
+    }
+
+    /** Prepared share/open/export copy with the selected metadata categories removed. */
+    suspend fun prepareShareCopy(
+        item: VaultItem,
+        remove: Set<MetadataField>
+    ): java.io.File? {
+        val key = session.requireMasterKey()
+        return try {
+            files.prepareForShare(key, item, remove)
+        } finally {
+            Crypto.wipe(key)
+        }
+    }
+
+    /** Writes a share/export copy to an output stream, applying the selected metadata removal. */
+    suspend fun exportShareCopy(
+        item: VaultItem,
+        remove: Set<MetadataField>,
+        output: java.io.OutputStream
+    ): Boolean {
+        if (remove.isEmpty() || (!item.isImage && !item.isVideo)) {
+            return exportFile(item, output)
+        }
+        val file = prepareShareCopy(item, remove) ?: return false
+        return try {
+            file.inputStream().use { input -> input.copyTo(output) }
+            true
+        } catch (_: Throwable) {
+            false
+        } finally {
+            runCatching { file.delete() }
+        }
+    }
+
+    /**
+     * Removes the selected metadata categories from the stored copy of a photo or video.
+     * The item keeps its id, title and collections; its file, hash, thumbnail and in-app
+     * details are rebuilt from the stripped copy.
+     */
+    suspend fun stripItemMetadata(
+        item: VaultItem,
+        remove: Set<MetadataField>
+    ): Result<VaultItem> = runCatching {
+        require(remove.isNotEmpty()) { "Choose at least one detail to remove" }
+        val source = decryptToShareCache(item) ?: error("Could not read this item")
+        val extension = source.name.substringAfterLast('.', "")
+        val stem = source.name.substringBeforeLast('.')
+        val stripped = java.io.File(
+            source.parentFile,
+            if (extension.isEmpty()) "${stem}_stripped" else "${stem}_stripped.$extension"
+        )
+        try {
+            if (!MediaMetadataStripper.strip(source, stripped, item.mimeType, remove)) {
+                error("Could not remove those details from this file")
+            }
+            replaceMediaFile(item.id, Uri.fromFile(stripped)).getOrThrow()
+        } finally {
+            runCatching { source.delete() }
+            runCatching { stripped.delete() }
         }
     }
 

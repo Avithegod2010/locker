@@ -1,23 +1,62 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!--
-        Locker shield on a filled blue background. The glyph is scaled to 0.66 around the
-        icon centre so it stays inside the 66 dp adaptive-icon safe circle on every launcher
-        mask (circle, squircle, rounded square) instead of being clipped at the top and bottom.
-        The keypad is punched out with evenOdd, so the blue background shows through the keys.
-    -->
     <group
         android:pivotX="54"
         android:pivotY="54"
-        android:scaleX="0.66"
-        android:scaleY="0.66">
+        android:scaleX="0.82"
+        android:scaleY="0.82">
         <path
-            android:fillColor="#FFFFFFFF"
-            android:fillType="evenOdd"
-            android:pathData="M54,16 L23,28 V53 C23,74 35.4,87.9 54,93 C72.6,87.9 85,74 85,53 V28 Z M44,41.1 a3.2,3.2 0 1 1 -0.01,0 Z M54,41.1 a3.2,3.2 0 1 1 -0.01,0 Z M64,41.1 a3.2,3.2 0 1 1 -0.01,0 Z M44,51.6 a3.2,3.2 0 1 1 -0.01,0 Z M54,51.6 a3.2,3.2 0 1 1 -0.01,0 Z M64,51.6 a3.2,3.2 0 1 1 -0.01,0 Z M44,62.1 a3.2,3.2 0 1 1 -0.01,0 Z M54,62.1 a3.2,3.2 0 1 1 -0.01,0 Z M64,62.1 a3.2,3.2 0 1 1 -0.01,0 Z M46,72 H62 A3,3 0 0 1 65,75 A3,3 0 0 1 62,78 H46 A3,3 0 0 1 43,75 A3,3 0 0 1 46,72 Z" />
+            android:fillColor="#260B2A44"
+            android:pathData="M34,51 H78 Q88,51 88,61 V80 Q88,90 78,90 H34 Q24,90 24,80 V61 Q24,51 34,51 Z" />
+        <path android:pathData="M32,31 H47 Q50,31 52,34 L55,38 H76 Q83,38 83,45 V72 Q83,78 77,78 H31 Q25,78 25,72 V38 Q25,31 32,31 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:type="linear"
+                    android:startX="28"
+                    android:startY="31"
+                    android:endX="78"
+                    android:endY="78"
+                    android:startColor="#FFE2F0FD"
+                    android:endColor="#FFB9D8F6" />
+            </aapt:attr>
+        </path>
+        <path android:pathData="M34,46 H74 Q86,46 86,58 V72 Q86,84 74,84 H34 Q22,84 22,72 V58 Q22,46 34,46 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:type="linear"
+                    android:startX="30"
+                    android:startY="46"
+                    android:endX="80"
+                    android:endY="84"
+                    android:startColor="#FFFFFFFF"
+                    android:endColor="#FFE3EFFC" />
+            </aapt:attr>
+        </path>
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M43,55 V49 A11,11 0 0 1 65,49 V55"
+            android:strokeColor="#FF1E2A3B"
+            android:strokeLineCap="round"
+            android:strokeWidth="5" />
+        <path android:pathData="M45,52 H63 Q68,52 68,57 V70 Q68,75 63,75 H45 Q40,75 40,70 V57 Q40,52 45,52 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:type="linear"
+                    android:startX="44"
+                    android:startY="52"
+                    android:endX="64"
+                    android:endY="75"
+                    android:startColor="#FF273A50"
+                    android:endColor="#FF111B29" />
+            </aapt:attr>
+        </path>
+        <path
+            android:fillColor="#FFF2F8FE"
+            android:pathData="M54,56.8 m-3.2,0 a3.2,3.2 0 1,0 6.4,0 a3.2,3.2 0 1,0 -6.4,0 M51.3,62.2 H56.7 L58.4,69.6 Q58.6,70.6 57.5,70.6 H50.5 Q49.4,70.6 49.6,69.6 Z" />
     </group>
 </vector>

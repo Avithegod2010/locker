@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.locker.vault.R
+import app.locker.vault.core.ShareMetadata
 import app.locker.vault.core.WhatsNew
 import app.locker.vault.core.WhatsNewRelease
 import app.locker.vault.ui.LocalAppContainer
@@ -465,10 +466,67 @@ private fun ThemeChoice(
 
 @Composable
 private fun GuidePrivacyPage() {
+    val app = LocalAppContainer.current
+    val settings by app.preferences.settings.collectAsStateWithLifecycle()
+    val photoFields = ShareMetadata.photoFields.toSet()
+    val videoFields = ShareMetadata.videoFields.toSet()
+    val askMode = settings.sharePhotoAsk && settings.shareVideoAsk
+    val removeAll = !settings.sharePhotoAsk && !settings.shareVideoAsk &&
+        ShareMetadata.photoDefaults(settings) == photoFields &&
+        ShareMetadata.videoDefaults(settings) == videoFields
+    val keepAll = !settings.sharePhotoAsk && !settings.shareVideoAsk &&
+        ShareMetadata.photoDefaults(settings).isEmpty() &&
+        ShareMetadata.videoDefaults(settings).isEmpty()
+
     GuidePage(
         title = "Private by design",
         subtitle = "There is no account and no server. Your vault is encrypted before anything is written to disk."
     ) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(Modifier.padding(16.dp)) {
+                Text(
+                    "When you share photos and videos",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    "Choose what happens to location, camera, date and tag details. You can change this later in Privacy > Sharing.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(8.dp))
+                ShareModeOption(
+                    "Ask every time",
+                    "You pick what to remove before each share.",
+                    askMode
+                ) {
+                    app.preferences.setSharePhotoDefaults(true, photoFields)
+                    app.preferences.setShareVideoDefaults(true, videoFields)
+                }
+                ShareModeOption(
+                    "Remove all details",
+                    "Shared copies have no location, date, camera or tags.",
+                    removeAll
+                ) {
+                    app.preferences.setSharePhotoDefaults(false, photoFields)
+                    app.preferences.setShareVideoDefaults(false, videoFields)
+                }
+                ShareModeOption(
+                    "Keep details",
+                    "Shared copies keep their original details.",
+                    keepAll
+                ) {
+                    app.preferences.setSharePhotoDefaults(false, emptySet())
+                    app.preferences.setShareVideoDefaults(false, emptySet())
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
         GuideFeature(
             Icons.Rounded.Lock,
             BrandMint,
@@ -479,7 +537,7 @@ private fun GuidePrivacyPage() {
             Icons.Rounded.WifiOff,
             BrandBlue,
             "No account, no tracking",
-            "Locker has no INTERNET permission. Nothing is uploaded, ever."
+            "Network use is off unless you turn it on for updates or backups. Your vault contents are never uploaded."
         )
         GuideFeature(
             Icons.Rounded.VisibilityOff,
@@ -505,6 +563,61 @@ private fun GuidePrivacyPage() {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+    }
+}
+
+@Composable
+private fun ShareModeOption(
+    title: String,
+    subtitle: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(18.dp),
+        color = if (selected) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        },
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp)
+    ) {
+        Row(
+            Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = if (selected) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    }
+                )
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (selected) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                )
+            }
+            if (selected) {
+                Icon(
+                    Icons.Rounded.Check,
+                    contentDescription = "Selected",
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
     }
 }
 

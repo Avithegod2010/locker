@@ -53,7 +53,13 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.locker.vault.core.MediaKind
+import app.locker.vault.core.MetadataField
+import app.locker.vault.core.ShareMetadata
+import app.locker.vault.data.VaultItem
 import app.locker.vault.ui.LocalAppContainer
+import app.locker.vault.ui.components.MetadataPromptRequest
+import app.locker.vault.ui.components.ShareMetadataSheet
 import app.locker.vault.ui.components.decodeSampledBitmap
 import app.locker.vault.ui.components.findFragmentActivity
 import kotlinx.coroutines.Dispatchers
@@ -75,6 +81,66 @@ fun PhotoViewerScreen(itemId: String, onBack: () -> Unit) {
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
     var sharing by remember { mutableStateOf(false) }
+    var metadataPrompt by remember { mutableStateOf<MetadataPromptRequest?>(null) }
+
+    fun performShare(target: VaultItem, remove: Set<MetadataField>) {
+        if (sharing) return
+        sharing = true
+        app.session.beginExternalActivity()
+        scope.launch {
+            val file = runCatching {
+                app.repository.prepareShareCopy(target, remove)
+            }.getOrNull()
+            sharing = false
+            if (file != null) {
+                val uri = FileProvider.getUriForFile(
+                    context,
+                    "${context.packageName}.files",
+                    file
+                )
+                val intent = Intent(Intent.ACTION_SEND).apply {
+                    type = target.mimeType.ifBlank { "image/*" }
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                runCatching {
+                    context.startActivity(
+                        Intent.createChooser(intent, "Share decrypted photo")
+                    )
+                }
+                scope.launch {
+                    delay(60_000)
+                    app.session.endExternalActivity()
+                }
+            } else {
+                app.session.endExternalActivity()
+            }
+        }
+    }
+
+    fun startShare(target: VaultItem) {
+        val kind = ShareMetadata.kindFor(target.mimeType, target.isImage, target.isVideo)
+        val prefs = app.preferences
+        val settings = prefs.settings.value
+        if (kind == MediaKind.PHOTO || kind == MediaKind.VIDEO) {
+            if (ShareMetadata.asks(settings, kind)) {
+                metadataPrompt = MetadataPromptRequest(
+                    kind = kind,
+                    initial = ShareMetadata.defaults(settings, kind),
+                    title = "Remove metadata before sharing?",
+                    confirmLabel = "Share",
+                    allowRemember = true
+                ) { fields, remember ->
+                    if (remember) ShareMetadata.remember(prefs, kind, fields)
+                    performShare(target, fields)
+                }
+            } else {
+                performShare(target, ShareMetadata.defaults(settings, kind))
+            }
+        } else {
+            performShare(target, emptySet())
+        }
+    }
 
     DisposableEffect(Unit) {
         val window = context.findFragmentActivity()?.window
@@ -183,39 +249,7 @@ fun PhotoViewerScreen(itemId: String, onBack: () -> Unit) {
                 Surface(shape = CircleShape, color = Color.Black.copy(alpha = 0.35f)) {
                     IconButton(
                         enabled = !sharing,
-                        onClick = {
-                            sharing = true
-                            app.session.beginExternalActivity()
-                            scope.launch {
-                                val file = runCatching {
-                                    app.repository.decryptToShareCache(item)
-                                }.getOrNull()
-                                sharing = false
-                                if (file != null) {
-                                    val uri = FileProvider.getUriForFile(
-                                        context,
-                                        "${context.packageName}.files",
-                                        file
-                                    )
-                                    val intent = Intent(Intent.ACTION_SEND).apply {
-                                        type = item.mimeType.ifBlank { "image/*" }
-                                        putExtra(Intent.EXTRA_STREAM, uri)
-                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                    }
-                                    runCatching {
-                                        context.startActivity(
-                                            Intent.createChooser(intent, "Share decrypted photo")
-                                        )
-                                    }
-                                    scope.launch {
-                                        delay(60_000)
-                                        app.session.endExternalActivity()
-                                    }
-                                } else {
-                                    app.session.endExternalActivity()
-                                }
-                            }
-                        }
+                        onClick = { startShare(item) }
                     ) {
                         Icon(Icons.Rounded.Share, contentDescription = "Share photo", tint = Color.White)
                     }
@@ -234,5 +268,9 @@ fun PhotoViewerScreen(itemId: String, onBack: () -> Unit) {
                 style = androidx.compose.material3.MaterialTheme.typography.labelSmall
             )
         }
+    }
+
+    metadataPrompt?.let { prompt ->
+        ShareMetadataSheet(request = prompt, onDismiss = { metadataPrompt = null })
     }
 }

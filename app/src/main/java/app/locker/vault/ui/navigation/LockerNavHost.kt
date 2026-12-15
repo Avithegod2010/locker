@@ -44,6 +44,7 @@ import app.locker.vault.ui.screens.settings.RecoverySharesScreen
 import app.locker.vault.ui.screens.settings.SecurityHubScreen
 import app.locker.vault.ui.screens.settings.SecuritySection
 import app.locker.vault.ui.screens.settings.SecuritySettingsScreen
+import app.locker.vault.ui.screens.settings.SharingSettingsScreen
 import app.locker.vault.ui.screens.settings.SettingsHubScreen
 import app.locker.vault.ui.screens.settings.TagManagerScreen
 import app.locker.vault.ui.screens.settings.ThemeEditorScreen
@@ -164,6 +165,7 @@ fun LockerNavHost() {
             SecuritySettingsScreen(
                 onBack = { navController.popBackStack() },
                 onOpenRecoveryShares = { navController.navigate(Routes.RECOVERY_SHARES) },
+                onOpenSharing = { navController.navigate(Routes.SECURITY_SHARING) },
                 section = SecuritySection.PRIVACY
             )
         }
@@ -190,6 +192,9 @@ fun LockerNavHost() {
         }
         composable(Routes.RECOVERY_SHARES) {
             RecoverySharesScreen(onBack = { navController.popBackStack() })
+        }
+        composable(Routes.SECURITY_SHARING) {
+            SharingSettingsScreen(onBack = { navController.popBackStack() })
         }
         composable(Routes.BACKUP) {
             BackupScreen(onBack = { navController.popBackStack() })

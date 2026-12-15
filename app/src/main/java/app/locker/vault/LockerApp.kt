@@ -795,7 +795,7 @@ class LockerApp : Application(), DefaultLifecycleObserver {
         CrashReporter.install(this)
         container = AppContainer(this)
         // Keep a chosen launcher disguise in sync after updates or restores.
-        DisguiseManager.ensureApplied(this, container.preferences.settings.value.disguiseMode)
+        DisguiseManager.ensureApplied(this, container.preferences.settings.value.disguiseMode, container.preferences.settings.value.appIconStyle)
         // Remove any decrypted share/camera leftovers from a previous process.
         container.clearSensitiveCaches()
         container.appScope.launch {

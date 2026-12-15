@@ -86,8 +86,8 @@ class LockerWidgetProvider : AppWidgetProvider() {
 
     private fun launcherComponent(context: Context): android.content.ComponentName {
         val lockerApp = context.applicationContext as LockerApp
-        val disguise = lockerApp.container.preferences.settings.value.disguiseMode
-        return DisguiseManager.componentFor(context, disguise)
+        val settings = lockerApp.container.preferences.settings.value
+        return DisguiseManager.componentFor(context, settings.disguiseMode, settings.appIconStyle)
     }
 
     companion object {

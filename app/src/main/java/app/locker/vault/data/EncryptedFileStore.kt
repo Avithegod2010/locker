@@ -9,6 +9,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.exifinterface.media.ExifInterface
 import app.locker.vault.core.Crypto
+import app.locker.vault.core.MetadataField
 import app.locker.vault.core.SensitiveCacheCleaner
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -117,19 +118,12 @@ class EncryptedFileStore(context: Context, dirName: String = "vault") {
         val temp = File(target.parentFile, "${target.name}.tmp")
         var size = 0L
         var hash = ""
-        var sanitized: File? = null
         try {
-            // Read capture date and dimensions before sanitizeImage strips the EXIF block.
+            // Read capture date and dimensions for encrypted in-app details; the original bytes
+            // including any metadata are stored unchanged.
             val metadata = runCatching { readMediaMetadata(uri, mimeType) }
                 .getOrDefault(MediaMetadata())
-            val source: Uri = if (mimeType.startsWith("image/")) {
-                val sanitizedFile = sanitizeImage(uri)
-                sanitized = sanitizedFile
-                sanitizedFile?.let { Uri.fromFile(it) } ?: uri
-            } else {
-                uri
-            }
-            resolver.openInputStream(source)?.use { input ->
+            resolver.openInputStream(uri)?.use { input ->
                 val result = writeEncryptedStream(
                     input = input,
                     target = temp,
@@ -186,7 +180,6 @@ class EncryptedFileStore(context: Context, dirName: String = "vault") {
             thumbnailFile(itemId).delete()
             throw t
         } finally {
-            sanitized?.delete()
             Crypto.wipe(fileKey)
         }
     }
@@ -266,43 +259,6 @@ class EncryptedFileStore(context: Context, dirName: String = "vault") {
                 return read
             }
         }
-
-    /**
-     * Removes GPS coordinates and device-identifying EXIF tags before the bytes are
-     * encrypted. The temporary file lives only for the duration of the import.
-     */
-    private fun sanitizeImage(uri: Uri): File? = runCatching {
-        val dir = File(appContext.cacheDir, "sanitize").apply { mkdirs() }
-        val temp = File(dir, "img_${System.currentTimeMillis()}.tmp")
-        resolver.openInputStream(uri)?.use { input ->
-            temp.outputStream().use { output -> input.copyTo(output) }
-        } ?: return null
-        val exif = ExifInterface(temp.absolutePath)
-        listOf(
-            ExifInterface.TAG_GPS_LATITUDE,
-            ExifInterface.TAG_GPS_LATITUDE_REF,
-            ExifInterface.TAG_GPS_LONGITUDE,
-            ExifInterface.TAG_GPS_LONGITUDE_REF,
-            ExifInterface.TAG_GPS_ALTITUDE,
-            ExifInterface.TAG_GPS_ALTITUDE_REF,
-            ExifInterface.TAG_GPS_TIMESTAMP,
-            ExifInterface.TAG_GPS_DATESTAMP,
-            ExifInterface.TAG_GPS_PROCESSING_METHOD,
-            ExifInterface.TAG_MAKE,
-            ExifInterface.TAG_MODEL,
-            ExifInterface.TAG_SOFTWARE,
-            "SerialNumber",
-            ExifInterface.TAG_LENS_MODEL,
-            ExifInterface.TAG_IMAGE_UNIQUE_ID,
-            ExifInterface.TAG_DATETIME,
-            ExifInterface.TAG_DATETIME_ORIGINAL,
-            ExifInterface.TAG_DATETIME_DIGITIZED
-        ).forEach { tag ->
-            runCatching { exif.setAttribute(tag, null) }
-        }
-        runCatching { exif.saveAttributes() }
-        temp
-    }.getOrNull()
 
     suspend fun readBytes(
         masterKey: ByteArray,
@@ -413,6 +369,36 @@ class EncryptedFileStore(context: Context, dirName: String = "vault") {
         } finally {
             Crypto.wipe(fileKey)
         }
+    }
+
+    /**
+     * Produces a plaintext copy for sharing/export with the selected metadata categories
+     * removed. The stripped copy is scheduled for deletion like any other share copy; the
+     * encrypted vault original is never changed.
+     */
+    suspend fun prepareForShare(
+        masterKey: ByteArray,
+        item: VaultItem,
+        remove: Set<MetadataField>
+    ): File? = withContext(Dispatchers.IO) {
+        val source = decryptToShareCache(masterKey, item) ?: return@withContext null
+        if (remove.isEmpty() || (!item.isImage && !item.isVideo)) return@withContext source
+        val stripped = File(source.parentFile, "s_${source.name}").apply {
+            parentFile?.mkdirs()
+            setReadable(true, true)
+            setWritable(true, true)
+        }
+        val ok = MediaMetadataStripper.strip(source, stripped, item.mimeType, remove)
+        source.delete()
+        if (!ok) {
+            stripped.delete()
+            return@withContext null
+        }
+        cleanupScope.launch {
+            delay(120_000)
+            runCatching { stripped.delete() }
+        }
+        stripped
     }
 
     suspend fun exportToStream(

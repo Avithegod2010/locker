@@ -98,7 +98,22 @@ data class AppSettings(
     /** The welcome guide has been completed (or skipped) once. */
     val onboardingGuideSeen: Boolean = false,
     /** Explicitly approved native-app autofill associations, bound to a signing certificate. */
-    val autofillAssociationsJson: String = "[]"
+    val autofillAssociationsJson: String = "[]",
+    /** Real launcher icon style: blue (default) or dark. */
+    val appIconStyle: String = AppIconStyle.ID_BLUE,
+    /** Ask before sharing/opening/exporting a photo instead of using the defaults below. */
+    val sharePhotoAsk: Boolean = true,
+    val sharePhotoLocation: Boolean = true,
+    val sharePhotoDevice: Boolean = true,
+    val sharePhotoDate: Boolean = true,
+    val sharePhotoSoftware: Boolean = true,
+    val sharePhotoOther: Boolean = true,
+    /** Ask before sharing/opening/exporting a video instead of using the defaults below. */
+    val shareVideoAsk: Boolean = true,
+    val shareVideoLocation: Boolean = true,
+    val shareVideoDate: Boolean = true,
+    val shareVideoDevice: Boolean = true,
+    val shareVideoTags: Boolean = true
 )
 
 /** Launcher disguise chosen by the user; see [DisguiseManager]. */
@@ -108,6 +123,14 @@ object Disguise {
     const val ID_CALENDAR = "calendar"
     const val ID_NOTES = "notes"
     const val ID_DEFAULT = ID_NONE
+}
+
+object AppIconStyle {
+    const val ID_BLUE = "blue"
+    const val ID_DARK = "dark"
+    const val ID_DEFAULT = ID_BLUE
+
+    fun normalize(value: String?): String = if (value == ID_DARK) ID_DARK else ID_BLUE
 }
 
 object Accent {
@@ -201,7 +224,19 @@ class AppPreferences(context: Context) {
         photosInList = prefs.getBoolean("photos_in_list", false),
         blurPhotoPreviews = prefs.getBoolean("blur_photo_previews", false),
         onboardingGuideSeen = prefs.getBoolean("onboarding_guide_seen", false),
-        autofillAssociationsJson = prefs.getString("autofill_associations", null) ?: "[]"
+        autofillAssociationsJson = prefs.getString("autofill_associations", null) ?: "[]",
+        appIconStyle = AppIconStyle.normalize(prefs.getString("app_icon_style", null)),
+        sharePhotoAsk = prefs.getBoolean("share_photo_ask", true),
+        sharePhotoLocation = prefs.getBoolean("share_photo_location", true),
+        sharePhotoDevice = prefs.getBoolean("share_photo_device", true),
+        sharePhotoDate = prefs.getBoolean("share_photo_date", true),
+        sharePhotoSoftware = prefs.getBoolean("share_photo_software", true),
+        sharePhotoOther = prefs.getBoolean("share_photo_other", true),
+        shareVideoAsk = prefs.getBoolean("share_video_ask", true),
+        shareVideoLocation = prefs.getBoolean("share_video_location", true),
+        shareVideoDate = prefs.getBoolean("share_video_date", true),
+        shareVideoDevice = prefs.getBoolean("share_video_device", true),
+        shareVideoTags = prefs.getBoolean("share_video_tags", true)
         )
     }
 
@@ -383,6 +418,51 @@ class AppPreferences(context: Context) {
 
     fun setAutofillAssociationsJson(json: String) =
         update { putString("autofill_associations", json) }
+
+    fun setAppIconStyle(value: String) =
+        update { putString("app_icon_style", AppIconStyle.normalize(value)) }
+
+    fun setSharePhotoAsk(value: Boolean) = update { putBoolean("share_photo_ask", value) }
+
+    fun setSharePhotoField(field: MetadataField, value: Boolean) = update {
+        val key = when (field) {
+            MetadataField.LOCATION -> "share_photo_location"
+            MetadataField.DEVICE -> "share_photo_device"
+            MetadataField.DATE -> "share_photo_date"
+            MetadataField.SOFTWARE -> "share_photo_software"
+            MetadataField.OTHER -> "share_photo_other"
+        }
+        putBoolean(key, value)
+    }
+
+    fun setSharePhotoDefaults(ask: Boolean, fields: Set<MetadataField>) = update {
+        putBoolean("share_photo_ask", ask)
+        putBoolean("share_photo_location", MetadataField.LOCATION in fields)
+        putBoolean("share_photo_device", MetadataField.DEVICE in fields)
+        putBoolean("share_photo_date", MetadataField.DATE in fields)
+        putBoolean("share_photo_software", MetadataField.SOFTWARE in fields)
+        putBoolean("share_photo_other", MetadataField.OTHER in fields)
+    }
+
+    fun setShareVideoAsk(value: Boolean) = update { putBoolean("share_video_ask", value) }
+
+    fun setShareVideoField(field: MetadataField, value: Boolean) = update {
+        val key = when (field) {
+            MetadataField.LOCATION -> "share_video_location"
+            MetadataField.DATE -> "share_video_date"
+            MetadataField.DEVICE -> "share_video_device"
+            else -> "share_video_tags"
+        }
+        putBoolean(key, value)
+    }
+
+    fun setShareVideoDefaults(ask: Boolean, fields: Set<MetadataField>) = update {
+        putBoolean("share_video_ask", ask)
+        putBoolean("share_video_location", MetadataField.LOCATION in fields)
+        putBoolean("share_video_date", MetadataField.DATE in fields)
+        putBoolean("share_video_device", MetadataField.DEVICE in fields)
+        putBoolean("share_video_tags", MetadataField.OTHER in fields)
+    }
 
     fun clearDuressCredentials() = update {
         remove("duress_salt")

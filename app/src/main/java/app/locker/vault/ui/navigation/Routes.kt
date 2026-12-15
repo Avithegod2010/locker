@@ -20,6 +20,7 @@ object Routes {
     const val SECURITY_DECOY = "security/decoy"
     const val SECURITY_RECOVERY = "security/recovery"
     const val SECURITY_ADVANCED = "security/advanced"
+    const val SECURITY_SHARING = "security/sharing"
     const val APPEARANCE = "appearance"
     const val THEME_EDITOR = "theme-editor/{id}"
     const val GENERAL = "general"

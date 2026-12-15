@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NoteAdd
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -89,7 +90,8 @@ enum class SecuritySection(val title: String) {
 fun SecuritySettingsScreen(
     onBack: () -> Unit,
     onOpenRecoveryShares: () -> Unit,
-    section: SecuritySection
+    section: SecuritySection,
+    onOpenSharing: () -> Unit = {}
 ) {
     val app = LocalAppContainer.current
     val context = LocalContext.current
@@ -270,6 +272,14 @@ fun SecuritySettingsScreen(
             SettingsSectionTitle("Privacy")
             SettingsGroup {
                 SettingRow(
+                    icon = Icons.Rounded.Share,
+                    tint = BrandBlue,
+                    title = "Sharing",
+                    subtitle = "Choose what happens to photo and video details when you share them.",
+                    onClick = onOpenSharing
+                )
+                RowDivider()
+                SettingRow(
                     icon = Icons.Rounded.Lock,
                     tint = BrandBlue,
                     title = "Autofill in other apps",
@@ -440,7 +450,7 @@ fun SecuritySettingsScreen(
                     title = "Refresh launcher icon",
                     subtitle = "Use this if your launcher still shows the old icon or name.",
                     onClick = {
-                        DisguiseManager.refresh(context, settings.disguiseMode)
+                        DisguiseManager.refresh(context, settings.disguiseMode, settings.appIconStyle)
                         android.widget.Toast.makeText(
                             context,
                             "Launcher refreshed — give it a few seconds",
@@ -716,7 +726,7 @@ fun SecuritySettingsScreen(
             onSelect = { index ->
                 val id = disguiseIds[index]
                 app.preferences.setDisguiseMode(id)
-                DisguiseManager.apply(context, id)
+                DisguiseManager.apply(context, id, settings.appIconStyle)
             },
             onDismiss = { showDisguise = false }
         )

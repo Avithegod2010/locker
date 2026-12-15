@@ -354,7 +354,7 @@ fun ImportPasswordsScreen(onBack: () -> Unit) {
                 icon = Icons.Rounded.Key,
                 tint = BrandBlue,
                 title = "Import TOTP QR",
-                value = "Choose a QR screenshot or photo",
+                subtitle = "Choose a QR screenshot or photo",
                 onClick = {
                     qrPicker.launch(arrayOf("image/*"))
                 }

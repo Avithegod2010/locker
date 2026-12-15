@@ -14,8 +14,12 @@ val keystoreProperties = Properties().apply {
 
 android {
     namespace = "app.locker.vault"
-    // Compose BOM 2026.12 (Compose 1.13) requires compiling against API 37.
-    compileSdk = 37
+    // Compose 1.13 / CameraX 1.7 require compiling against API 37.1.
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     signingConfigs {
         if (keystorePropertiesFile.exists()) {

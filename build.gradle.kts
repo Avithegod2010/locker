@@ -1,5 +1,6 @@
 plugins {
-    id("com.android.application") version "8.7.3" apply false
-    id("org.jetbrains.kotlin.android") version "2.0.21" apply false
-    id("org.jetbrains.kotlin.plugin.compose") version "2.0.21" apply false
+    id("com.android.application") version "9.5.3" apply false
+    // AGP 9 has built-in Kotlin support; the standalone kotlin-android plugin conflicts.
+    // Compose plugin 2.5.0 aligns the built-in Kotlin Gradle plugin to 2.5.0.
+    id("org.jetbrains.kotlin.plugin.compose") version "2.5.0" apply false
 }

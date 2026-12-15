@@ -38,11 +38,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -58,6 +62,9 @@ import android.net.Uri
 import android.provider.Settings
 import app.locker.vault.BiometricAuthActivity
 import app.locker.vault.autofill.AppSigningIdentity
+import app.locker.vault.autofill.ChromeAutofill
+import app.locker.vault.autofill.ChromeAutofillState
+import app.locker.vault.autofill.ChromeChannelStatus
 import app.locker.vault.core.AutofillAssociations
 import app.locker.vault.core.AutofillMatching
 import app.locker.vault.core.Crypto
@@ -100,6 +107,23 @@ fun SecuritySettingsScreen(
     SecureWindow()
 
     var recoveryKitCode by remember { mutableStateOf<String?>(null) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var chromeStatuses by remember { mutableStateOf<List<ChromeChannelStatus>>(emptyList()) }
+    var chromeLoaded by remember { mutableStateOf(false) }
+    fun refreshChromeStatus() {
+        scope.launch {
+            chromeStatuses = withContext(Dispatchers.IO) { ChromeAutofill.statuses(context) }
+            chromeLoaded = true
+        }
+    }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) refreshChromeStatus()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        refreshChromeStatus()
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     var associationPackage by remember { mutableStateOf("") }
     var associationWebsite by remember { mutableStateOf("") }
     var associationMessage by remember { mutableStateOf<String?>(null) }
@@ -299,6 +323,46 @@ fun SecuritySettingsScreen(
                         }
                     }
                 )
+                RowDivider()
+                SettingRow(
+                    icon = Icons.Rounded.Lock,
+                    tint = BrandAmber,
+                    title = "Chrome autofill",
+                    subtitle = when {
+                        !chromeLoaded -> "Checking Chrome autofill setting."
+                        chromeStatuses.isEmpty() -> "Chrome is not installed on this device."
+                        chromeStatuses.any { it.state == ChromeAutofillState.USES_GOOGLE_MANAGER } ->
+                            "Chrome is still using Google Password Manager. Tap here, then choose Autofill services > Autofill using another service and restart Chrome."
+                        chromeStatuses.any { it.state == ChromeAutofillState.USES_ANDROID_AUTOFILL } &&
+                            chromeStatuses.none { it.state == ChromeAutofillState.NOT_ANSWERED } ->
+                            "Chrome is set to use Locker. Locker will appear beside Google Password Manager in Chrome's autofill menu while this vault is unlocked."
+                        else ->
+                            "Chrome did not report its autofill setting. Update Chrome, or open Chrome > Settings > Autofill services > Autofill using another service, then restart Chrome."
+                    },
+                    onClick = {
+                        val target = chromeStatuses.firstOrNull {
+                            it.state == ChromeAutofillState.USES_GOOGLE_MANAGER
+                        }?.packageName ?: chromeStatuses.firstOrNull()?.packageName
+                        if (!ChromeAutofill.openSettings(context, target)) {
+                            android.widget.Toast.makeText(
+                                context,
+                                "Open Chrome > Settings > Autofill services > Autofill using another service",
+                                android.widget.Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
+                )
+                if (chromeLoaded && chromeStatuses.any {
+                        it.state == ChromeAutofillState.USES_GOOGLE_MANAGER
+                    }
+                ) {
+                    Text(
+                        "Chrome keeps its own autofill switch. After choosing \"Autofill using another service\", restart Chrome, keep Locker selected in Android Settings > Autofill, and unlock the vault before filling a login.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                    )
+                }
                 RowDivider()
                 Text(
                     "Approved app associations",

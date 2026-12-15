@@ -10,12 +10,14 @@ import android.service.autofill.FillRequest
 import android.service.autofill.FillResponse
 import android.service.autofill.SaveCallback
 import android.service.autofill.SaveRequest
-import android.text.InputType
 import android.view.View
 import android.view.autofill.AutofillId
 import app.locker.vault.LockerApp
 import app.locker.vault.core.AutofillAssociations
 import app.locker.vault.core.AutofillCandidate
+import app.locker.vault.core.AutofillFieldEvidence
+import app.locker.vault.core.AutofillFieldHeuristics
+import app.locker.vault.core.AutofillFieldRole
 import app.locker.vault.core.AutofillMatching
 import app.locker.vault.core.SessionState
 import app.locker.vault.core.CollectionLocks
@@ -60,8 +62,19 @@ class LockerAutofillService : AutofillService() {
             callback.onSuccess(null)
             return
         }
-        val packageName = activeStructure.activityComponent?.packageName.orEmpty()
-        val domain = findWebDomain(activeStructure)
+        val packageName = activeStructure.activityComponent?.packageName
+            ?: request.fillContexts.firstOrNull()?.structure?.activityComponent?.packageName.orEmpty()
+        var domain = findWebDomain(activeStructure)
+        if (domain.isBlank()) {
+            // Chrome compatibility mode can report the web domain late or in another context.
+            for (index in request.fillContexts.indices.reversed()) {
+                val found = findWebDomain(request.fillContexts[index].structure)
+                if (found.isNotBlank()) {
+                    domain = found
+                    break
+                }
+            }
+        }
         if (container.isSampleOnly || container.session.state.value != SessionState.UNLOCKED) {
             // A locked vault does not silently return "no suggestions". It offers one
             // explicit unlock action; the activity authenticates and builds any dataset
@@ -110,10 +123,14 @@ class LockerAutofillService : AutofillService() {
             callback.onSuccess()
             return
         }
-        val structure = request.fillContexts.lastOrNull()?.structure ?: run {
-            callback.onSuccess()
-            return
-        }
+        val structures = request.fillContexts.asReversed().map { it.structure }
+        val structure = structures.firstOrNull { parseFields(it).passwordId != null }
+            ?: structures.firstOrNull { parseFields(it).usernameId != null }
+            ?: structures.firstOrNull()
+            ?: run {
+                callback.onSuccess()
+                return
+            }
         val fields = parseFields(structure)
         val username = (fields.usernameNode?.text?.toString()
             ?: fields.usernameNode?.autofillValue?.textValue?.toString()).orEmpty()
@@ -123,7 +140,10 @@ class LockerAutofillService : AutofillService() {
             callback.onSuccess()
             return
         }
-        val domain = findWebDomain(structure)
+        var domain = findWebDomain(structure)
+        if (domain.isBlank()) {
+            domain = structures.asSequence().map(::findWebDomain).firstOrNull { it.isNotBlank() }.orEmpty()
+        }
         val packageName = structure.activityComponent?.packageName.orEmpty()
         val title = domain.ifBlank { packageName }.ifBlank { "Autofilled login" }
         container.appScope.launch {
@@ -177,27 +197,38 @@ class LockerAutofillService : AutofillService() {
             }
             val hints = node.autofillHints?.map { it.lowercase(Locale.US) }.orEmpty()
             val inputType = node.inputType
-            val variation = inputType and InputType.TYPE_MASK_VARIATION
             val hintText = node.hint?.lowercase(Locale.US).orEmpty()
             val idText = node.idEntry?.lowercase(Locale.US).orEmpty()
-            val passwordLike = hints.any { it.contains("password") || it.contains("passcode") } ||
-                hintText.contains("password") || hintText.contains("passcode") ||
-                idText.contains("password") || idText.contains("passwd") ||
-                variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
-                variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
-                variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD
-            val usernameLike = hints.any {
-                it.contains("username") || it.contains("email") ||
-                    it == View.AUTOFILL_HINT_EMAIL_ADDRESS
-            } || idText.contains("user") || idText.contains("email") ||
-                idText.contains("login") || idText.contains("phone") ||
-                hintText.contains("user") || hintText.contains("email") ||
-                hintText.contains("login") || hintText.contains("phone")
+            var tagName = ""
+            var attributes: Map<String, String> = emptyMap()
+            runCatching {
+                val htmlInfo = node.htmlInfo
+                if (htmlInfo != null) {
+                    tagName = htmlInfo.tag.orEmpty()
+                    attributes = htmlInfo.attributes
+                        .mapNotNull { pair ->
+                            val key = pair.first ?: return@mapNotNull null
+                            val value = pair.second ?: return@mapNotNull null
+                            key to value
+                        }
+                        .toMap()
+                }
+            }
+            val role = AutofillFieldHeuristics.role(
+                AutofillFieldEvidence(
+                    hints = hints,
+                    hintText = hintText,
+                    idEntry = idText,
+                    inputType = inputType,
+                    tagName = tagName,
+                    attributes = attributes
+                )
+            )
             if (node.autofillId != null) {
-                if (passwordLike && passwordId == null) {
+                if (role == AutofillFieldRole.PASSWORD && passwordId == null) {
                     passwordId = node.autofillId
                     passwordNode = node
-                } else if (usernameLike && usernameId == null) {
+                } else if (role == AutofillFieldRole.USERNAME && usernameId == null) {
                     usernameId = node.autofillId
                     usernameNode = node
                 }

@@ -18,6 +18,14 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.DETECT_SCREEN_RECORDING" />
 
+    <!-- Android 11+ package visibility for reading Chrome's autofill delegation setting. -->
+    <queries>
+        <package android:name="com.android.chrome" />
+        <package android:name="com.chrome.beta" />
+        <package android:name="com.chrome.dev" />
+        <package android:name="com.chrome.canary" />
+    </queries>
+
     <application
         android:name=".LockerApp"
         android:allowBackup="false"
@@ -170,7 +178,7 @@
         <service
             android:name=".autofill.LockerAutofillService"
             android:exported="true"
-            android:label="Locker autofill"
+            android:label="@string/app_name"
             android:permission="android.permission.BIND_AUTOFILL_SERVICE">
             <intent-filter>
                 <action android:name="android.service.autofill.AutofillService" />

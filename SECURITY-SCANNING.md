@@ -111,3 +111,16 @@ scripts/scan-release-artifacts.sh dist/ build/app-release.apk
 It unpacks archives, runs the full rule set over text assets, and greps binary
 payloads for credential shapes. Exit status is non-zero on a finding; matches are
 truncated so nothing sensitive reaches a terminal log or a ticket.
+
+## Aikido findings - 2026-12-15
+
+The Aikido export contained four open `locker` items. All four were reviewed:
+
+| Finding | Location | Resolution |
+| --- | --- | --- |
+| `bcprov-jdk18on` observable discrepancy (High) | Gradle dependency | Upgraded `org.bouncycastle:bcprov-jdk18on` from 1.86 to 1.87 (released 2026-11-11; fixes the 1.87 CVEs including CVE-2026-103616 and CVE-2026-103617). |
+| Generic API key (High) | `TrialVault.kt` | False positive: the documented, intentionally public trial-vault default password. Marked with `gitleaks:allow`. |
+| Generic API key (High) | `HomeScreen.kt` | False positive: UI copy showing the same public trial default. Marked with `gitleaks:allow`. |
+| Generic API key (Low) | `ImportParsingTest.kt` | False positive: unit-test fixtures. Moved to allow-listed constants instead of literals beside password keys. |
+
+Findings from the other repositories in the export are out of scope for this repo.

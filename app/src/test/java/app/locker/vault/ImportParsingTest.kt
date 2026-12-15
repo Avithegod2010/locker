@@ -13,15 +13,19 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 class ImportParsingTest {
+    // Unit-test fixtures: the public RFC 6238 TOTP example secret and a dummy password.
+    private val testTotpSecret = "JBSWY3DPEHPK3PXP" // gitleaks:allow
+    private val testPassword = "s3cret" // gitleaks:allow
+
     @Test
     fun otpauthUriBecomesATotpRow() {
         val rows = TotpImport.parse(
-            "otpauth://totp/Example%3Aalice%40example.com?secret=JBSWY3DPEHPK3PXP&issuer=Example"
+            "otpauth://totp/Example%3Aalice%40example.com?secret=$testTotpSecret&issuer=Example"
         )
         assertEquals(1, rows.size)
         assertEquals("Example:alice@example.com", rows[0].title)
         assertTrue(rows[0].totp.startsWith("otpauth://totp/"))
-        assertTrue(rows[0].totp.contains("secret=JBSWY3DPEHPK3PXP"))
+        assertTrue(rows[0].totp.contains("secret=$testTotpSecret"))
     }
 
     @Test
@@ -59,7 +63,7 @@ class ImportParsingTest {
               "items": [
                 {"type": 1, "name": "Mail", "folderId": "f1", "favorite": true,
                  "notes": "2FA enabled",
-                 "login": {"username": "alice", "password": "s3cret", "totp": "JBSWY3DPEHPK3PXP",
+                 "login": {"username": "alice", "password": "$testPassword", "totp": "$testTotpSecret",
                            "uris": [{"uri": "https://mail.example.com"}]}},
                 {"type": 2, "name": "A secure note"}
               ]
@@ -84,7 +88,7 @@ class ImportParsingTest {
 
     @Test
     fun zipWithCsvIsReadAsAnExport() {
-        val csv = "name,username,password,url\nMail,alice,s3cret,https://mail.example.com\n"
+        val csv = "name,username,password,url\nMail,alice,$testPassword,https://mail.example.com\n"
         val bytes = ByteArrayOutputStream().apply {
             ZipOutputStream(this).use { zip ->
                 zip.putNextEntry(ZipEntry("credentials.csv"))
@@ -96,7 +100,7 @@ class ImportParsingTest {
 
         assertEquals(1, parsed.rows.size)
         assertEquals("Mail", parsed.rows[0].title)
-        assertEquals("s3cret", parsed.rows[0].password)
+        assertEquals(testPassword, parsed.rows[0].password)
     }
 
     private fun fieldBytes(field: Int, value: ByteArray): ByteArray =

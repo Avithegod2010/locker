@@ -4,14 +4,14 @@
 
 <p><strong>Your offline Android vault for passwords, notes, documents and photos.</strong></p>
 
-<p><strong><a href="https://github.com/Avithegod2010/locker/releases/download/v1.16.0/Locker-1.16.0-release.apk">⬇️ Download APK v1.16.0</a></strong> · <a href="#quick-start">🚀 Quick start</a> · <a href="#whats-new-1-16-0">✨ What's new</a> · <a href="#backups-and-recovery">🗝️ Backups and recovery</a> · <a href="docs/verify-download.md">🔐 Verify your download</a> · <a href="SECURITY.md">🛡️ Security policy</a></p>
+<p><strong><a href="https://github.com/Avithegod2010/locker/releases/download/v1.17.0/Locker-1.17.0-release.apk">⬇️ Download APK v1.17.0</a></strong> · <a href="#quick-start">🚀 Quick start</a> · <a href="#whats-new-1-17-0">✨ What's new</a> · <a href="#backups-and-recovery">🗝️ Backups and recovery</a> · <a href="docs/verify-download.md">🔐 Verify your download</a> · <a href="SECURITY.md">🛡️ Security policy</a></p>
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="locker-hero.png" />
   <img src="locker-hero.gif" width="820" alt="Locker’s blue keypad shield set into an illustrated vault door" />
 </picture>
 
-<sub>Android 8.0 or newer · On-device encryption · No account required · <a href="https://github.com/Avithegod2010/locker/releases/tag/v1.16.0">Release notes</a></sub>
+<sub>Android 8.0 or newer · On-device encryption · No account required · <a href="https://github.com/Avithegod2010/locker/releases/tag/v1.17.0">Release notes</a></sub>
 
 </div>
 
@@ -27,12 +27,37 @@
 > [!TIP]
 > Open the trial vault to explore sample entries. Set your own password before adding personal data.
 
-<a name="whats-new-1-16-0"></a>
+<a name="whats-new-1-17-0"></a>
 
-## What's new in 1.16.0
+## ✨ What's new in 1.17.0
 
 > [!NOTE]
-> 1.16.0 (versionCode 19) is the current release.
+> 1.17.0 (versionCode 20) is the current release.
+
+- **Restore that finishes** — restoring a fresh install from a backup now completes to your
+  recovery key screen instead of jumping back to the welcome screen. Your items, collections and
+  theme are kept, a committed or pre-existing vault is never discarded by a failed restore, and
+  interrupted same-vault restores roll back both the database and the files together.
+- **Chrome autofill guidance** — Chrome is detected across install channels and **Security >
+  Privacy** shows whether Chrome is set to use Android autofill, with a shortcut to Chrome's
+  Autofill services setting. Chrome compatibility mode is limited to versions that still support
+  it, HTML username/password fields are classified from their attributes, and autofill never
+  borrows a web origin from another fill context.
+- **Dedicated Import screen** — **Import** in Settings and the drawer has separate **Contacts**,
+  **Notes** and **Passwords** tabs with preview, duplicate handling and clear errors. ZIP
+  password imports cap entry count and total expanded size, failed contact writes are reported
+  without losing your selection, note import handles opaque document names, CSV errors never echo
+  possible data rows, and importing contacts from a folder uses the new hub.
+- **Voice memo volume** — the encrypted voice memo player has a mute/unmute button and a labelled
+  volume slider with a percentage readout, remembered for each recording.
+- Version 1.17.0 (versionCode 20).
+
+<a name="whats-new-1-16-0"></a>
+
+## ✨ Earlier: 1.16.0
+
+> [!NOTE]
+> 1.16.0 (versionCode 19) shipped before 1.17.0.
 
 - **App icon picker** - choose **Blue** (folder and lock, the default) or **Dark** (black and
   grey) in **Appearance → App icon**. Disguises still take priority, and shortcuts and the widget

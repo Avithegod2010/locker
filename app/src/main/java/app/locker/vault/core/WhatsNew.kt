@@ -25,6 +25,35 @@ data class WhatsNewRelease(
 object WhatsNew {
     private val entries = listOf(
         WhatsNewRelease(
+            versionName = "1.17.0",
+            versionCode = 20,
+            title = "Restore that finishes, Chrome autofill, and volume control",
+            intro = "Locker 1.17 fixes restoring a vault from a backup, guides Chrome to use Android autofill, adds a dedicated Import screen, and gives voice memos an in-player volume control.",
+            highlights = listOf(
+                "Restoring a backup completes to your recovery key instead of jumping back to the welcome screen",
+                "Your items, collections and theme are kept after a fresh-install restore",
+                "Chrome autofill shows whether Chrome is using Android autofill and opens Chrome's Autofill services setting",
+                "One Import screen in Settings and the drawer with separate Contacts, Notes and Passwords tabs",
+                "Voice memos have a mute button and volume slider, remembered for each recording"
+            ),
+            improvements = listOf(
+                "Contacts, notes and passwords preview before writing to the encrypted vault",
+                "ZIP password imports cap the entry count and total expanded size",
+                "Voice memo volume ignores invalid stored values and the slider exposes accessibility semantics"
+            ),
+            fixes = listOf(
+                "A fresh-install restore can no longer roll back or discard a vault after it was committed",
+                "Interrupted same-vault restores roll back both the database and files together",
+                "Contacts import reports write failures instead of counting them as skipped and keeps your selection",
+                "CSV import errors no longer echo possible data rows, and note import accepts files with opaque document names",
+                "Importing contacts from an opened folder now opens the new Import hub"
+            ),
+            security = listOf(
+                "Autofill never borrows a web origin from another fill context",
+                "Chrome compatibility filtering is limited to versions that still support it"
+            )
+        ),
+        WhatsNewRelease(
             versionName = "1.16.0",
             versionCode = 19,
             title = "Your icon, your metadata",

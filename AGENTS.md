@@ -18,8 +18,8 @@ Non-negotiable product constraints:
 
 ## Current state
 
-- **Latest release: 1.16.0** (versionCode 19).
-- Previous: 1.15.0 (versionCode 18) - private gallery, welcome guide, blue shield icon. 1.11.0 (versionCode 13) release https://github.com/Avithegod2010/locker/releases/tag/v1.11.0
+- **Latest release: 1.17.0** (versionCode 20) - restore completion fixes, Chrome autofill guidance, Import hub, voice memo volume control.
+- Previous: 1.16.0 (versionCode 19) - app icon picker and metadata choices; 1.15.0 (versionCode 18) - private gallery, welcome guide, blue shield icon. 1.11.0 (versionCode 13) release https://github.com/Avithegod2010/locker/releases/tag/v1.11.0
 - Signing certificate SHA-256: `96fb04402dbea1109402e6755e1b1187f393d632f0835d4a790b0ad083420867`.
 - Main line: `46d61d7` was the last docs commit before the 1.10.0 work.
 - The app is left at the welcome/onboarding screen after the last verification run.

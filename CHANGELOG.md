@@ -2,6 +2,14 @@
 
 All notable changes to Locker are recorded here. Versions follow the release tags on GitHub.
 
+## 1.17.0
+
+- **Restore fixes** - restoring a fresh install now runs to completion on the app scope and finalizes the commit before the recovery-key screen is shown, so it no longer jumps back to onboarding or wipes the restored vault. A pre-existing or already-committed vault is never discarded by a failed or interrupted restore, and an interrupted same-vault restore rolls back both the database and the files together. Stale restore errors clear when a new backup file is chosen.
+- **Chrome autofill** - detects Chrome's third-party autofill delegation setting across Play, Beta, Dev, Canary and Chromium channels, shows the status in **Security > Privacy** with a deep link to Chrome's Autofill services setting, limits compatibility mode to Chrome versions that still support it, and classifies Chrome HTML username/password inputs. Autofill never borrows a web origin from a different fill context; username hints are narrowed to login fields.
+- **Dedicated Import screen** - a new **Import** entry in Settings and the drawer hosts separate **Contacts** (vCard), **Notes** and **Passwords** tabs with preview, duplicate handling and error reporting. ZIP password imports cap entry count and total expanded bytes; contact import reports write failures and keeps the selection; note import accepts opaque document names; CSV errors no longer echo possible data rows; importing contacts from an opened folder uses the new hub.
+- **Voice memo player** - adds a mute/unmute button and a labelled volume slider with percentage readout, remembered per recording and applied from the first frame.
+- Version 1.17.0 (versionCode 20).
+
 ## 1.16.0
 
 - **App icon picker** - choose **Blue** (folder and lock, default) or **Dark** (black and grey)

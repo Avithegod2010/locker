@@ -3,6 +3,7 @@ package app.locker.vault.data
 import com.github.junrar.Archive
 import com.github.junrar.exception.RarException
 import com.github.junrar.exception.UnsupportedRarEncryptedException
+import app.locker.vault.core.FilePreviewKinds
 import com.github.junrar.exception.WrongPasswordException
 import net.lingala.zip4j.exception.ZipException
 import net.lingala.zip4j.io.inputstream.ZipInputStream
@@ -56,7 +57,7 @@ object ArchiveInspector {
         if (bytes.size >= 4 && bytes[0] == 0x50.toByte() && bytes[1] == 0x4B.toByte()) {
             return ArchiveFormat.ZIP
         }
-        return when (app.locker.vault.core.FilePreviewKinds.extensionOf(fileName)) {
+        return when (FilePreviewKinds.extensionOf(fileName)) {
             "rar" -> ArchiveFormat.RAR
             "zip" -> ArchiveFormat.ZIP
             else -> null
@@ -118,7 +119,8 @@ object ArchiveInspector {
             } else {
                 ArchiveListResult.Failed("Could not read this ZIP archive.")
             }
-        } catch (_: Throwable) {
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             ArchiveListResult.Failed("Could not read this ZIP archive.")
         }
     }
@@ -165,7 +167,8 @@ object ArchiveInspector {
             } else {
                 ArchiveEntryResult.Failed("Could not read this ZIP entry.")
             }
-        } catch (_: Throwable) {
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             ArchiveEntryResult.Failed("Could not read this ZIP entry.")
         }
     }
@@ -189,6 +192,16 @@ object ArchiveInspector {
                     )
                 }
                 val encrypted = rar.isEncrypted || entries.any { it.encrypted }
+                // junrar validates the password only when an entry is decrypted; probe the first
+                // file now so a wrong password is rejected while the password field is still open.
+                if (encrypted && !password.isNullOrEmpty()) {
+                    val probe = headers.firstOrNull { !it.isDirectory && it.encrypted }
+                        ?: headers.firstOrNull { !it.isDirectory }
+                    if (probe != null) {
+                        val stream = rar.getInputStream(probe)
+                        stream.use { it.read() }
+                    }
+                }
                 ArchiveListResult.Listed(ArchiveFormat.RAR, entries, encrypted)
             }
         } catch (_: WrongPasswordException) {
@@ -199,7 +212,8 @@ object ArchiveInspector {
         } catch (_: RarException) {
             if (password == null) ArchiveListResult.PasswordRequired
             else ArchiveListResult.Failed("Could not read this RAR archive or the password is wrong.")
-        } catch (_: Throwable) {
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             ArchiveListResult.Failed("Could not read this RAR archive.")
         }
     }
@@ -237,7 +251,8 @@ object ArchiveInspector {
             ArchiveEntryResult.Failed("This encrypted RAR version is not supported.")
         } catch (_: RarException) {
             ArchiveEntryResult.Failed("Could not read this RAR entry or the password is wrong.")
-        } catch (_: Throwable) {
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             ArchiveEntryResult.Failed("Could not read this RAR entry.")
         }
     }

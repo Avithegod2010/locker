@@ -1,7 +1,6 @@
 package app.locker.vault.ui.screens.viewer
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -67,7 +66,7 @@ import kotlinx.coroutines.withContext
 
 private const val MAX_TEXT_BYTES = 2 * 1024 * 1024
 private const val MAX_TEXT_CHARS = 300_000
-private const val MAX_ARCHIVE_BYTES = 64 * 1024 * 1024
+private const val MAX_ARCHIVE_BYTES = 32 * 1024 * 1024
 private const val MAX_ENTRY_PREVIEW_BYTES = 1024 * 1024
 
 /**
@@ -207,6 +206,7 @@ private fun ArchiveViewer(item: VaultItem, onBack: () -> Unit) {
     var error by remember(item.id) { mutableStateOf<String?>(null) }
     var previewEntry by remember(item.id) { mutableStateOf<String?>(null) }
     var previewText by remember(item.id) { mutableStateOf<String?>(null) }
+    var previewTruncated by remember(item.id) { mutableStateOf(false) }
     var previewMessage by remember(item.id) { mutableStateOf<String?>(null) }
     var previewLoading by remember(item.id) { mutableStateOf(false) }
 
@@ -216,7 +216,8 @@ private fun ArchiveViewer(item: VaultItem, onBack: () -> Unit) {
                 entries = result.entries
                 encrypted = result.encrypted
                 needsPassword = false
-                acceptedPassword = usedPassword?.takeIf { it.isNotEmpty() }
+                acceptedPassword = if (usedPassword.isNullOrEmpty()) null else usedPassword
+                passwordInput = ""
                 error = null
             }
             ArchiveListResult.PasswordRequired -> {
@@ -251,7 +252,7 @@ private fun ArchiveViewer(item: VaultItem, onBack: () -> Unit) {
                     ?: error("Could not open this archive.")
                 reader.use { source ->
                     if (source.size > MAX_ARCHIVE_BYTES) {
-                        error("This archive is larger than 64 MB. Export it to open it in another app.")
+                        error("This archive is larger than 32 MB. Export it to open it in another app.")
                         return@use null
                     }
                     source.readFully(0, source.size.toInt())
@@ -289,12 +290,14 @@ private fun ArchiveViewer(item: VaultItem, onBack: () -> Unit) {
         if (!FilePreviewKinds.isTextEntry(entry.name)) {
             previewEntry = entry.name
             previewText = null
+            previewTruncated = false
             previewMessage = "Preview is available for text files inside the archive. Export the archive to open this file type."
             previewLoading = false
             return
         }
         previewEntry = entry.name
         previewText = null
+        previewTruncated = false
         previewMessage = null
         previewLoading = true
         scope.launch {
@@ -315,8 +318,9 @@ private fun ArchiveViewer(item: VaultItem, onBack: () -> Unit) {
             previewLoading = false
             when (result) {
                 is ArchiveEntryResult.Data -> {
-                    previewText = FilePreviewKinds.decodeText(result.bytes)
-                        .let { if (it.length > MAX_TEXT_CHARS) it.take(MAX_TEXT_CHARS) else it }
+                    val decoded = FilePreviewKinds.decodeText(result.bytes)
+                    previewTruncated = decoded.length > MAX_TEXT_CHARS
+                    previewText = if (previewTruncated) decoded.take(MAX_TEXT_CHARS) else decoded
                 }
                 ArchiveEntryResult.TooLarge ->
                     previewMessage = "This entry is too large to preview inside the archive."
@@ -339,6 +343,7 @@ private fun ArchiveViewer(item: VaultItem, onBack: () -> Unit) {
                 onBack = {
                     previewEntry = null
                     previewText = null
+                    previewTruncated = false
                     previewMessage = null
                 }
             )
@@ -376,6 +381,14 @@ private fun ArchiveViewer(item: VaultItem, onBack: () -> Unit) {
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                         }
+                    }
+                    if (previewTruncated) {
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            "Showing the first $MAX_TEXT_CHARS characters of this entry.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                     Spacer(Modifier.height(28.dp))
                 }

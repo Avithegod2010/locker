@@ -497,6 +497,11 @@ class AppContainer(context: Context) {
             } catch (e: kotlinx.coroutines.CancellationException) {
                 preferences.setPendingMainAttempt(false)
                 throw e
+            } catch (t: Throwable) {
+                // Never let an unexpected failure crash the autofill activity or leave the
+                // pending-attempt marker behind to charge a real attempt on next launch.
+                runCatching { preferences.setPendingMainAttempt(false) }
+                UnlockResult.Failure(t.message ?: "Could not unlock")
             } finally {
                 password.fill('\u0000')
             }

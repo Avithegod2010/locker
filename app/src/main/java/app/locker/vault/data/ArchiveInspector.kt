@@ -194,8 +194,8 @@ object ArchiveInspector {
                 val encrypted = rar.isEncrypted || entries.any { it.encrypted }
                 // junrar validates the password only when an entry is decrypted; probe the first
                 // file now so a wrong password is rejected while the password field is still open.
-                if (encrypted && !password.isNullOrEmpty()) {
-                    val probe = headers.firstOrNull { !it.isDirectory && it.encrypted }
+                if (encrypted && password != null && password.isNotEmpty()) {
+                    val probe = headers.firstOrNull { !it.isDirectory && it.isEncrypted }
                         ?: headers.firstOrNull { !it.isDirectory }
                     if (probe != null) {
                         val stream = rar.getInputStream(probe)

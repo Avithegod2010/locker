@@ -41,9 +41,7 @@ import app.locker.vault.ui.components.LockerTextField
 import app.locker.vault.ui.components.PrimaryButton
 import app.locker.vault.ui.components.SecureWindow
 import app.locker.vault.ui.theme.LockerTheme
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * Launched only through the PendingIntent handed to the autofill framework by
@@ -158,9 +156,7 @@ class AutofillAuthActivity : FragmentActivity() {
                             error = null
                             val chars = password.toCharArray()
                             scope.launch {
-                                val result = withContext(Dispatchers.Default) {
-                                    container.mainSpace.session.unlockWithPassword(chars)
-                                }
+                                val result = container.unlockForAutofill(chars)
                                 chars.fill('\u0000')
                                 password = ""
                                 busy = false

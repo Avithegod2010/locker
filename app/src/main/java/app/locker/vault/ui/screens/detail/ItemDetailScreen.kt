@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -68,12 +69,14 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -88,10 +91,14 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.locker.vault.BiometricAuthActivity
+import app.locker.vault.core.CollectionLocks
+import app.locker.vault.core.FilePreviewKinds
 import app.locker.vault.core.Formatting
+import app.locker.vault.core.InAppFilePreview
 import app.locker.vault.core.MediaKind
 import app.locker.vault.core.MetadataField
 import app.locker.vault.core.ShareMetadata
+import app.locker.vault.core.SortMode
 import app.locker.vault.core.Totp
 import app.locker.vault.data.ExpiryBucket
 import app.locker.vault.data.ItemHistoryEntry
@@ -124,17 +131,38 @@ fun ItemDetailScreen(
     onViewPhoto: (VaultItem) -> Unit,
     onViewVideo: (VaultItem) -> Unit,
     onViewPdf: (VaultItem) -> Unit,
+    onViewDocument: (VaultItem) -> Unit = {},
     onEditImage: (VaultItem) -> Unit,
     onRedactPhoto: (VaultItem) -> Unit,
     onTransferQr: (VaultItem) -> Unit,
-    onOpenAttachment: (VaultItem) -> Unit
+    onOpenAttachment: (VaultItem) -> Unit,
+    onNavigateItem: (VaultItem) -> Unit = {}
 ) {
     val app = LocalAppContainer.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val allItems by app.repository.items.collectAsStateWithLifecycle()
     val collections by app.repository.collections.collectAsStateWithLifecycle()
+    val unlockedCollections by app.unlockedCollections.collectAsStateWithLifecycle()
+    val settings by app.preferences.settings.collectAsStateWithLifecycle()
     val item = remember(itemId, allItems) { allItems.firstOrNull { it.id == itemId } }
+    // Horizontal swipes move through the same ordered, unlocked list the home screen shows.
+    val orderedItems = remember(itemId, allItems, collections, unlockedCollections, settings.sortMode, settings.photosInList) {
+        val active = allItems.filter {
+            it.deletedAt == null && it.archivedAt == null && it.parentId.isEmpty()
+        }
+        val visible = CollectionLocks.visibleItems(active, collections, unlockedCollections)
+        val listed = if (settings.photosInList) visible else visible.filter { !it.isMedia }
+        val base = if (listed.any { it.id == itemId }) listed else visible
+        when (settings.sortMode) {
+            SortMode.NEWEST -> base.sortedByDescending { it.updatedAt }
+            SortMode.OLDEST -> base.sortedBy { it.createdAt }
+            SortMode.NAME -> base.sortedBy { it.title.lowercase() }
+        }
+    }
+    val currentIndex = orderedItems.indexOfFirst { it.id == itemId }
+    val previousItem = if (currentIndex > 0) orderedItems[currentIndex - 1] else null
+    val nextItem = if (currentIndex >= 0) orderedItems.getOrNull(currentIndex + 1) else null
     val itemCollections = collections.filter { item?.collectionIds?.contains(it.id) == true }
     val attachments = remember(itemId, allItems) {
         allItems.filter { it.parentId == itemId && it.deletedAt == null }
@@ -430,10 +458,29 @@ fun ItemDetailScreen(
         }
     }
 
+    var horizontalDrag by remember(itemId) { mutableFloatStateOf(0f) }
     Box(
         Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            .pointerInput(itemId, previousItem?.id, nextItem?.id) {
+                val threshold = 96.dp.toPx()
+                detectHorizontalDragGestures(
+                    onDragStart = { horizontalDrag = 0f },
+                    onHorizontalDrag = { change, dragAmount ->
+                        change.consume()
+                        horizontalDrag += dragAmount
+                    },
+                    onDragEnd = {
+                        when {
+                            horizontalDrag > threshold -> previousItem?.let(onNavigateItem)
+                            horizontalDrag < -threshold -> nextItem?.let(onNavigateItem)
+                        }
+                        horizontalDrag = 0f
+                    },
+                    onDragCancel = { horizontalDrag = 0f }
+                )
+            }
     ) {
         Column(
             Modifier
@@ -645,6 +692,8 @@ fun ItemDetailScreen(
                                     item.isVideo -> onViewVideo(item)
                                     item.isPdf -> onViewPdf(item)
                                     item.isImage -> onViewPhoto(item)
+                                    FilePreviewKinds.kindFor(item.mimeType, item.fileName, item.title) != InAppFilePreview.NONE ->
+                                        onViewDocument(item)
                                     else -> openFile()
                                 }
                             },
@@ -1856,17 +1905,20 @@ private fun FileDetail(
         )
     }
     Spacer(Modifier.height(20.dp))
+    val inAppPreview = FilePreviewKinds.kindFor(item.mimeType, item.fileName, item.title)
     Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
         ActionChip(
             icon = when {
                 item.isVideo -> Icons.Rounded.PlayCircle
                 item.isPdf -> Icons.Rounded.Description
+                inAppPreview != InAppFilePreview.NONE -> Icons.Rounded.Description
                 else -> Icons.Rounded.OpenInNew
             },
             label = when {
                 item.isVideo -> "Play"
                 item.isPdf -> "Read"
                 item.isImage -> "View"
+                inAppPreview != InAppFilePreview.NONE -> "View"
                 else -> "Open"
             },
             onClick = onOpen,

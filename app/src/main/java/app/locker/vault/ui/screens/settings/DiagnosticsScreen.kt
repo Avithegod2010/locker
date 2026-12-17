@@ -47,7 +47,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * Local-only diagnostics: build information and the app-private crash log. There is no
- * upload path, no analytics, and no network permission.
+ * upload path, no analytics. Network access is off by default and used only by the updater.
  */
 @Composable
 fun DiagnosticsScreen(onBack: () -> Unit) {
@@ -68,7 +68,7 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
         appendLine("ABI: ${Build.SUPPORTED_ABIS.joinToString()}")
         appendLine("Items: ${items.count { it.deletedAt == null }} · Collections: ${collections.size}")
         appendLine("Encrypted bytes: ${Formatting.bytes(items.filter { it.deletedAt == null }.sumOf { it.sizeBytes })}")
-        appendLine("Network permission: none")
+        appendLine("Network: off by default (used only for updates and backups you start)")
         appendLine()
         appendLine("Crash log")
         appendLine(if (log.isBlank()) "No crash reports recorded." else log)

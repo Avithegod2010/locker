@@ -326,7 +326,7 @@ private fun WelcomePage(onContinue: () -> Unit, onRestore: () -> Unit, onTrial: 
         }
         Spacer(Modifier.height(8.dp))
         Text(
-            "No internet permission · No tracking · No accounts",
+            "Offline by default · No tracking · No accounts",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
             textAlign = TextAlign.Center

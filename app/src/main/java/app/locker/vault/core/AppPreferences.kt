@@ -145,8 +145,11 @@ object ThemeIds {
 /**
  * Non-secret preferences. Secret material lives in [KeyMaterialStore] and is always wrapped.
  */
-class AppPreferences(context: Context) {
-    private val prefs = context.getSharedPreferences("locker_settings", Context.MODE_PRIVATE)
+class AppPreferences(
+    context: Context,
+    prefsName: String = "locker_settings"
+) {
+    private val prefs = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
 
     init {
         // One-time migration. Existing installs already know the app, so only a fresh install

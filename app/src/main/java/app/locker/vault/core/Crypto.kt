@@ -43,7 +43,6 @@ object Crypto {
         memoryKb = 96 * 1024,
         parallelism = 4
     )
-
     /** New vaults use the newest parameters. Existing ones upgrade after a successful unlock. */
     val currentKdfParams: KdfParams get() = KDF_V2
     val kdfVersion: Int get() = currentKdfParams.version

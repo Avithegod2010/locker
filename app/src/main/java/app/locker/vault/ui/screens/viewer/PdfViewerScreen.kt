@@ -37,6 +37,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -50,6 +51,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.locker.vault.core.Ocr
 import app.locker.vault.data.EncryptedPdfSource
 import app.locker.vault.data.EncryptedProxyFile
+import app.locker.vault.data.LazyPdfRenderer
 import app.locker.vault.data.PdfTextIndex
 import app.locker.vault.ui.LocalAppContainer
 import app.locker.vault.ui.components.BackTopBar
@@ -63,7 +65,8 @@ fun PdfViewerScreen(itemId: String, onBack: () -> Unit) {
     val app = LocalAppContainer.current
     val items by app.repository.items.collectAsStateWithLifecycle()
     val item = remember(itemId, items) { items.firstOrNull { it.id == itemId } }
-    var pages by remember { mutableStateOf<List<Bitmap>?>(null) }
+    var rendererSession by remember { mutableStateOf<LazyPdfRenderer?>(null) }
+    var ready by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var totalPages by remember { mutableStateOf(0) }
     val context = LocalContext.current
@@ -81,55 +84,41 @@ fun PdfViewerScreen(itemId: String, onBack: () -> Unit) {
     var showTools by remember { mutableStateOf(false) }
 
     LaunchedEffect(itemId) {
+        ready = false
+        rendererSession?.let { old ->
+            withContext(Dispatchers.IO) { runCatching { old.close() } }
+        }
+        rendererSession = null
+        totalPages = 0
+        error = null
         val current = item
         if (current == null) {
             error = "This document isn't available."
             return@LaunchedEffect
         }
-        // Render straight from the encrypted blob through a seekable proxy descriptor.
-        // No plaintext PDF is written to the cache for viewing.
-        val result = withContext(Dispatchers.IO) {
-            runCatching {
-                val reader = app.repository.openStreamingReader(current)
-                    ?: error("Could not decrypt this PDF.")
-                val descriptor = try {
-                    EncryptedProxyFile.open(context, reader)
-                } catch (t: Throwable) {
-                    reader.close()
-                    throw t
-                }
-                descriptor.use { source ->
-                    PdfRenderer(source).use { renderer ->
-                        totalPages = renderer.pageCount
-                        val output = mutableListOf<Bitmap>()
-                        val limit = minOf(renderer.pageCount, MAX_PAGES)
-                        for (index in 0 until limit) {
-                            renderer.openPage(index).use { page ->
-                                val width = 1000
-                                val height = (width.toFloat() / page.width * page.height).toInt()
-                                    .coerceAtLeast(1)
-                                val bitmap = Bitmap.createBitmap(
-                                    width,
-                                    height,
-                                    Bitmap.Config.ARGB_8888
-                                )
-                                bitmap.eraseColor(Color.WHITE)
-                                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                                output += bitmap
-                            }
-                        }
-                        output
-                    }
-                }
-            }
+        val source = pdfSource
+        if (source == null) {
+            error = "This document isn't available."
+            return@LaunchedEffect
         }
-        result.onSuccess { pages = it; error = null }
-            .onFailure { error = it.message ?: "Could not render this PDF" }
+        val result = withContext(Dispatchers.IO) {
+            runCatching { LazyPdfRenderer(source) }
+        }
+        result.onSuccess { session ->
+            rendererSession = session
+            totalPages = session.pageCount
+            ready = true
+            error = null
+        }.onFailure {
+            error = it.message ?: "Could not render this PDF"
+        }
     }
 
     DisposableEffect(Unit) {
         onDispose {
-            pages?.forEach { it.recycle() }
+            val session = rendererSession
+            rendererSession = null
+            runCatching { session?.close() }
         }
     }
 
@@ -197,7 +186,7 @@ fun PdfViewerScreen(itemId: String, onBack: () -> Unit) {
                 subtitle = error ?: ""
             )
 
-            pages == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            !ready -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
             }
 
@@ -222,25 +211,10 @@ fun PdfViewerScreen(itemId: String, onBack: () -> Unit) {
                         onIndex = ::indexText
                     )
                 }
-                itemsIndexed(pages ?: emptyList()) { index, bitmap ->
-                    androidx.compose.foundation.layout.Column {
-                        Image(
-                            bitmap = bitmap.asImageBitmap(),
-                            contentDescription = "Page ${index + 1}",
-                            contentScale = ContentScale.FillWidth,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(MaterialTheme.colorScheme.surfaceContainer)
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            "Page ${index + 1}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 4.dp)
-                        )
-                    }
+                itemsIndexed((0 until minOf(totalPages, MAX_PAGES)).toList()) { index, _ ->
+                    LazyPdfPage(session = rendererSession, index = index)
                 }
+
                 if (totalPages > MAX_PAGES) {
                     item {
                         Text(
@@ -264,6 +238,48 @@ fun PdfViewerScreen(itemId: String, onBack: () -> Unit) {
             totalPages = totalPages.coerceAtLeast(1),
             onDismiss = { showTools = false },
             onCreated = { showTools = false }
+        )
+    }
+}
+
+@Composable
+private fun LazyPdfPage(session: LazyPdfRenderer?, index: Int) {
+    val bitmap by produceState<Bitmap?>(initialValue = null, session, index) {
+        value = withContext(Dispatchers.IO) {
+            session?.renderPage(index, 1000)
+        }
+    }
+    Column {
+        val pageBitmap = bitmap
+        if (pageBitmap != null) {
+            Image(
+                bitmap = pageBitmap.asImageBitmap(),
+                contentDescription = "Page ${index + 1}",
+                contentScale = ContentScale.FillWidth,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+            )
+        } else {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(360.dp)
+                    .background(MaterialTheme.colorScheme.surfaceContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator(
+                    color = MaterialTheme.colorScheme.primary,
+                    strokeWidth = 2.dp
+                )
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "Page ${index + 1}",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 4.dp)
         )
     }
 }

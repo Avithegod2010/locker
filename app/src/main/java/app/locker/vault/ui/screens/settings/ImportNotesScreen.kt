@@ -11,13 +11,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -197,32 +195,11 @@ fun ImportNotesContent() {
                 )
             }
 
-            SettingsSectionTitle("Destination folder")
-            SettingsGroup {
-                Column(Modifier.padding(14.dp)) {
-                    FolderChip(
-                        label = "No folder",
-                        selected = selectedCollectionId == null,
-                        onClick = { selectedCollectionId = null }
-                    )
-                    collections.forEach { collection ->
-                        Spacer(Modifier.height(6.dp))
-                        FolderChip(
-                            label = collection.name,
-                            selected = selectedCollectionId == collection.id,
-                            onClick = { selectedCollectionId = collection.id }
-                        )
-                    }
-                    if (collections.isEmpty()) {
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            "No folders yet. Notes will be saved without one.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
+            ImportDestinationSection(
+                collections = collections,
+                selectedCollectionId = selectedCollectionId,
+                onSelect = { selectedCollectionId = it }
+            )
 
             Spacer(Modifier.height(18.dp))
             PrimaryButton(
@@ -234,6 +211,7 @@ fun ImportNotesContent() {
                     scope.launch {
                         var imported = 0
                         var skipped = 0
+                        var failed = 0
                         candidates.forEach { note ->
                             val isDuplicate = NoteImport.importPreviewKey(note.title, note.body) in existingKeys
                             if (skipDuplicates && isDuplicate) {
@@ -246,11 +224,12 @@ fun ImportNotesContent() {
                                 body = note.body,
                                 collectionIds = listOfNotNull(selectedCollectionId)
                             )
-                            if (created.isSuccess) imported++ else skipped++
+                            if (created.isSuccess) imported++ else failed++
                         }
                         importing = false
                         result = "Imported $imported note${if (imported == 1) "" else "s"}" +
-                            if (skipped > 0) " · skipped $skipped" else ""
+                            (if (skipped > 0) " · skipped $skipped" else "") +
+                            (if (failed > 0) " · $failed failed" else "")
                     }
                 }
             )
@@ -275,24 +254,6 @@ fun ImportNotesContent() {
             )
         }
         Spacer(Modifier.height(30.dp))
-    }
-}
-
-@Composable
-private fun FolderChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(50),
-        color = if (selected) MaterialTheme.colorScheme.primaryContainer
-        else MaterialTheme.colorScheme.surfaceContainerHigh
-    ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.labelLarge,
-            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
-            else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-        )
     }
 }
 

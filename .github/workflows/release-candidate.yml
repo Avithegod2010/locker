@@ -32,7 +32,11 @@ env:
   EXPECTED_CERT_SHA256: "96fb04402dbea1109402e6755e1b1187f393d632f0835d4a790b0ad083420867"
 
 jobs:
+  instrumented-tests:
+    uses: ./.github/workflows/instrumented-tests.yml
+
   candidate:
+    needs: instrumented-tests
     name: Validate and build RC
     runs-on: ubuntu-latest
     timeout-minutes: 40

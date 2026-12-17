@@ -261,6 +261,7 @@ fun VideoPlayerScreen(
     var positionMs by remember { mutableLongStateOf(0L) }
     var speed by remember(activeId) { mutableFloatStateOf(app.playback.speed(activeId)) }
     var tracks by remember { mutableStateOf<Tracks?>(null) }
+    var subtitleText by remember { mutableStateOf("") }
     var controlsVisible by remember { mutableStateOf(true) }
     var controlsLocked by rememberSaveable { mutableStateOf(false) }
     var scaleMode by rememberSaveable { mutableIntStateOf(0) }
@@ -596,6 +597,7 @@ fun VideoPlayerScreen(
         buffering = true
         durationMs = 0
         positionMs = 0
+        subtitleText = ""
         val current = item
         if (current == null) {
             error = "This video isn't available."
@@ -663,9 +665,22 @@ fun VideoPlayerScreen(
                     tracks = trackGroups
                 }
 
+                override fun onCues(cueGroup: androidx.media3.common.text.CueGroup) {
+                    subtitleText = cueGroup.cues
+                        .mapNotNull { it.text?.toString()?.trim() }
+                        .filter { it.isNotEmpty() }
+                        .joinToString("\n")
+                }
+
                 override fun onPlayerError(playbackError: PlaybackException) {
                     error = "This video could not be played. It may be damaged, or the vault was locked."
                     buffering = false
+                    isPlaying = false
+                    playRequested = false
+                    if (player === this@apply) {
+                        player = null
+                        runCatching { this@apply.release() }
+                    }
                 }
             })
             prepare()
@@ -714,6 +729,13 @@ fun VideoPlayerScreen(
         } else {
             ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         }
+    }
+
+    // Keep the screen awake while the video player is the active screen.
+    DisposableEffect(view) {
+        val previous = view.keepScreenOn
+        view.keepScreenOn = true
+        onDispose { view.keepScreenOn = previous }
     }
 
     DisposableEffect(Unit) {
@@ -1498,6 +1520,25 @@ fun VideoPlayerScreen(
                     color = Color.White,
                     style = MaterialTheme.typography.labelMedium,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                )
+            }
+        }
+
+        if (subtitleText.isNotBlank() && error == null) {
+            Surface(
+                color = Color.Black.copy(alpha = 0.66f),
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 24.dp, vertical = 108.dp)
+            ) {
+                Text(
+                    subtitleText,
+                    color = Color.White,
+                    style = MaterialTheme.typography.bodyMedium,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                 )
             }
         }

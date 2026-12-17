@@ -112,8 +112,11 @@ class BackupManager(
                 val legacy = db.readLegacyContacts()
                 val profile = db.readProfile()
                 val fileEntries = items.mapNotNull { row ->
-                    val file = files.rawFile(row.id).takeIf { it.exists() }
-                    val thumb = files.rawThumbnail(row.id).takeIf { it.exists() }
+                    // A replaced item points at a fresh blob name; the archive record id stays
+                    // the item id so older Locker versions can still read this backup.
+                    val blobId = ItemStorage.storageIdOf(row, master)
+                    val file = files.rawFile(row.id, blobId).takeIf { it.exists() }
+                    val thumb = files.rawThumbnail(row.id, blobId).takeIf { it.exists() }
                     if (file == null && thumb == null) null else Triple(row.id, file, thumb)
                 }
                 val totalBytes = fileEntries.sumOf { (_, file, thumb) ->
@@ -247,7 +250,7 @@ class BackupManager(
         password: CharArray
     ): Result<BackupArchive.VerificationReport> = withContext(Dispatchers.IO) {
         runCatching {
-            val input = resolver.openInputStream(uri)
+            val input = resolver.openInputStream(uri)?.buffered()
                 ?: error("Could not open the backup")
             input.use { BackupArchive.verify(it, password) }
         }

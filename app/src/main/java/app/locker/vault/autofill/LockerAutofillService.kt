@@ -27,7 +27,7 @@ import java.util.Locale
 
 /**
  * Offline autofill. Datasets are built only while the vault is unlocked; the service
- * never has a network permission and never stores credentials anywhere except the vault.
+ * does not use network access and never stores credentials anywhere except the vault.
  */
 class LockerAutofillService : AutofillService() {
     override fun onFillRequest(
@@ -275,11 +275,7 @@ class LockerAutofillService : AutofillService() {
             putExtra(AutofillAuthActivity.EXTRA_PACKAGE_NAME, packageName)
             putExtra(AutofillAuthActivity.EXTRA_WEB_DOMAIN, domain)
         }
-        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        } else {
-            PendingIntent.FLAG_UPDATE_CURRENT
-        }
+        val flags = AutofillAuthIntentFlags.forSdk(Build.VERSION.SDK_INT)
         val sender = PendingIntent.getActivity(applicationContext, 0, intent, flags).intentSender
         return FillResponse.Builder()
             .setAuthentication(ids, sender, AutofillResponseFactory.unlockPresentation(applicationContext.packageName))

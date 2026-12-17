@@ -70,11 +70,16 @@ fun EditorScaffold(
     saving: Boolean,
     onSave: () -> Unit,
     saveLabel: String = "Save",
+    dirty: Boolean = false,
     actions: @Composable () -> Unit = {},
     content: @Composable ColumnScope.() -> Unit
 ) {
+    var showDiscard by remember { mutableStateOf(false) }
     BackHandler(enabled = saving) {
         // A save/import is in progress; don't dispose the coroutine and lose the input.
+    }
+    BackHandler(enabled = !saving && dirty) {
+        showDiscard = true
     }
     Box(
         Modifier
@@ -92,7 +97,10 @@ fun EditorScaffold(
                     .padding(start = 4.dp, end = 8.dp, top = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = onBack, enabled = !saving) {
+                IconButton(
+                    onClick = { if (dirty) showDiscard = true else onBack() },
+                    enabled = !saving
+                ) {
                     Icon(
                         Icons.Rounded.ArrowBack,
                         contentDescription = "Back",
@@ -139,6 +147,30 @@ fun EditorScaffold(
                 }
             }
         }
+    }
+
+    if (showDiscard) {
+        AlertDialog(
+            onDismissRequest = { showDiscard = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = RoundedCornerShape(28.dp),
+            title = { Text("Discard changes?") },
+            text = {
+                Text(
+                    "Your unsaved edits will be lost.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showDiscard = false
+                    onBack()
+                }) { Text("Discard", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDiscard = false }) { Text("Keep editing") }
+            }
+        )
     }
 }
 

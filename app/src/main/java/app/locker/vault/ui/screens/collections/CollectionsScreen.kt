@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.AlertDialog
@@ -61,6 +62,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.locker.vault.core.SavedSearch
 import app.locker.vault.core.SavedSearches
 import app.locker.vault.core.CollectionLocks
+import app.locker.vault.data.LegacyContact
 import app.locker.vault.data.VaultCollection
 import app.locker.vault.data.VaultItem
 import app.locker.vault.ui.LocalAppContainer
@@ -76,6 +78,7 @@ import app.locker.vault.ui.screens.editor.NewCollectionDialog
 import app.locker.vault.ui.screens.home.AddKind
 import app.locker.vault.ui.screens.home.SaveToLockerSheet
 import app.locker.vault.ui.theme.BrandBlue
+import app.locker.vault.ui.theme.BrandCoral
 import kotlinx.coroutines.launch
 
 @Composable
@@ -86,6 +89,7 @@ fun CollectionsScreen(
     val app = LocalAppContainer.current
     val collections by app.repository.collections.collectAsStateWithLifecycle()
     val items by app.repository.items.collectAsStateWithLifecycle()
+    val contacts by app.repository.legacyContacts.collectAsStateWithLifecycle()
     val unlockedCollections by app.unlockedCollections.collectAsStateWithLifecycle()
     val settings by app.preferences.settings.collectAsStateWithLifecycle()
     val savedSearches = remember(settings.savedSearchesJson) {
@@ -185,7 +189,10 @@ fun CollectionsScreen(
                     )
                     CollectionCard(
                         collection = collection,
-                        count = if (locked) 0 else active.count { collection.id in it.collectionIds },
+                        count = if (locked) 0 else {
+                            active.count { collection.id in it.collectionIds } +
+                                contacts.count { it.collectionId == collection.id }
+                        },
                         locked = locked,
                         onClick = {
                             if (locked) pendingUnlock = collection
@@ -483,11 +490,13 @@ fun CollectionDetailScreen(
     onBack: () -> Unit,
     onOpenItem: (String) -> Unit,
     onOpenCollection: (String) -> Unit = {},
-    onAdd: (AddKind) -> Unit = {}
+    onAdd: (AddKind) -> Unit = {},
+    onOpenContacts: () -> Unit = {}
 ) {
     val app = LocalAppContainer.current
     val collections by app.repository.collections.collectAsStateWithLifecycle()
     val items by app.repository.items.collectAsStateWithLifecycle()
+    val contacts by app.repository.legacyContacts.collectAsStateWithLifecycle()
     val unlockedCollections by app.unlockedCollections.collectAsStateWithLifecycle()
     val collection = remember(collectionId, collections) {
         collections.firstOrNull { it.id == collectionId }
@@ -568,10 +577,15 @@ fun CollectionDetailScreen(
         return
     }
 
+    val visibleItems = CollectionLocks.visibleItems(items, collections, unlockedCollections)
     val children = collections.filter { it.parentId == collectionId }
-    val matching = items
+    val matching = visibleItems
         .filter { it.deletedAt == null && collectionId in it.collectionIds }
         .sortedByDescending { it.updatedAt }
+    val matchingContacts = contacts
+        .filter { it.collectionId == collectionId }
+        .sortedBy { it.name.lowercase() }
+    val totalEntries = matching.size + matchingContacts.size
     Box(Modifier.fillMaxSize()) {
         Column(
             Modifier
@@ -656,7 +670,7 @@ fun CollectionDetailScreen(
             }
         }
 
-        if (matching.isEmpty()) {
+        if (totalEntries == 0) {
             if (children.isEmpty()) {
                 EmptyState(
                     icon = Icons.Rounded.Folder,
@@ -683,14 +697,21 @@ fun CollectionDetailScreen(
             ) {
                 item {
                     Text(
-                        if (matching.size == 1) "1 item" else "${matching.size} items",
+                        if (totalEntries == 1) "1 item" else "$totalEntries items",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
                     )
                 }
                 items(matching, key = { it.id }) { item ->
-                    CollectionItemRow(item = item, onClick = { onOpenItem(item.id) })
+                    CollectionItemRow(item = item, onClick = {
+                        if (!CollectionLocks.isItemHidden(item, collections, unlockedCollections)) {
+                            onOpenItem(item.id)
+                        }
+                    })
+                }
+                items(matchingContacts, key = { "contact:${it.id}" }) { contact ->
+                    CollectionContactRow(contact = contact, onClick = onOpenContacts)
                 }
             }
         }
@@ -756,6 +777,53 @@ fun CollectionDetailScreen(
                 onBack()
             }
         )
+    }
+}
+
+@Composable
+private fun CollectionContactRow(contact: LegacyContact, onClick: () -> Unit) {
+    LockerCard(
+        onClick = onClick,
+        shape = RoundedCornerShape(22.dp),
+        contentPadding = PaddingValues(horizontal = 13.dp, vertical = 11.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconTile(
+                icon = Icons.Rounded.Person,
+                tint = BrandCoral,
+                size = 48.dp,
+                iconSize = 23.dp
+            )
+            Spacer(Modifier.width(13.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    contact.name,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                val secondary = listOf(contact.relationship, contact.contact)
+                    .filter { it.isNotBlank() }
+                    .joinToString(" · ")
+                if (secondary.isNotBlank()) {
+                    Text(
+                        secondary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Icon(
+                Icons.Rounded.Folder,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f),
+                modifier = Modifier.size(14.dp)
+            )
+        }
     }
 }
 

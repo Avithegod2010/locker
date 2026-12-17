@@ -24,6 +24,7 @@ import java.io.DataInputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.IOException
 import java.io.InputStream
 
 enum class RestoreKind {
@@ -73,19 +74,23 @@ class RestoreCoordinator(
     private val session: SessionManager,
     private val keyMaterialStore: KeyMaterialStore,
     private val preferences: AppPreferences,
-    private val operationMutex: Mutex
+    private val operationMutex: Mutex,
+    spaceId: String = "main"
 ) {
     private val appContext = context.applicationContext
     private val resolver = appContext.contentResolver
-    private val staging = File(appContext.filesDir, "restore_staging")
+    // Each vault space has its own journal, rollback copies and staging database. Sharing
+    // them let one space's startup recovery roll another space's database/files back.
+    // The main space keeps the historical names so an upgrade can still recover a 1.17.0 journal.
+    private val stagingSuffix = if (spaceId == "main") "" else "_${ItemStorage.fileStem(spaceId)}"
+    private val staging = File(appContext.filesDir, "restore_staging$stagingSuffix")
     private val journalFile = File(staging, "journal.json")
     private val sourceCopy = File(staging, "source.locker")
     private val stagedFiles = File(staging, "files")
     private val newFiles = File(staging, "new_files")
     private val backupFiles = File(staging, "backup_files")
-    private val oldFiles = File(staging, "old_files")
     private val backupDb = File(staging, "backup_vault.db")
-    private val stagingDbName = "restore_staging_vault.db"
+    private val stagingDbName = "restore_staging_vault$stagingSuffix.db"
     private val stagingDbFile = File(db.databaseFile().parentFile, stagingDbName)
 
     suspend fun restore(request: RestoreRequest): Result<RestoreResult> =
@@ -116,42 +121,64 @@ class RestoreCoordinator(
                         error("Not enough free storage to hold this backup safely")
                     }
                     copy(request.uri, sourceCopy, MAX_SOURCE_BYTES)
-                    val report = java.io.FileInputStream(sourceCopy).use { stream ->
-                        val value = BackupArchive.verify(stream, request.backupPassword)
-                        if (!value.isHealthy) {
-                            val issue = value.issues.firstOrNull()
+                    // Read and derive the header once, verify the records, then reuse the same
+                    // authenticated header for extraction instead of running Argon2 again.
+                    val (restoreHeader, report) = java.io.FileInputStream(sourceCopy).use { stream ->
+                        val data = DataInputStream(BufferedInputStream(stream))
+                        val header = try {
+                            BackupArchive.readHeader(data, request.backupPassword)
+                        } catch (e: BackupArchive.ArchiveException) {
+                            error("Backup verification failed: ${e.issue.userMessage()}")
+                        } catch (_: IOException) {
                             error(
                                 "Backup verification failed: " +
-                                    (issue?.userMessage() ?: "the archive is damaged")
+                                    BackupArchive.Issue.UNREADABLE_HEADER.userMessage()
                             )
                         }
-                        value
+                        try {
+                            val value = BackupArchive.verifyBody(data, header)
+                            if (!value.isHealthy) {
+                                val issue = value.issues.firstOrNull()
+                                error(
+                                    "Backup verification failed: " +
+                                        (issue?.userMessage() ?: "the archive is damaged")
+                                )
+                            }
+                            header to value
+                        } catch (t: Throwable) {
+                            header.wipe()
+                            throw t
+                        }
                     }
-                    require(BackupArchive.hasRoomFor(
-                        staging,
-                        sourceCopy.length() + report.totalBytes * 3 + 64L * 1024 * 1024
-                    )) {
-                        "Not enough free storage to restore this backup safely"
-                    }
+                    try {
+                        require(BackupArchive.hasRoomFor(
+                            staging,
+                            sourceCopy.length() + report.totalBytes * 3 + 64L * 1024 * 1024
+                        )) {
+                            "Not enough free storage to restore this backup safely"
+                        }
 
-                    val operation = when (request.kind) {
-                        RestoreKind.SAME_VAULT_MERGE -> "same_vault_merge"
-                        RestoreKind.SAME_VAULT_REPLACE -> "same_vault_replace"
-                        RestoreKind.FRESH_INSTALL -> "fresh_install"
-                    }
-                    writeJournal(operation, RestorePhase.STAGED)
+                        val operation = when (request.kind) {
+                            RestoreKind.SAME_VAULT_MERGE -> "same_vault_merge"
+                            RestoreKind.SAME_VAULT_REPLACE -> "same_vault_replace"
+                            RestoreKind.FRESH_INSTALL -> "fresh_install"
+                        }
+                        writeJournal(operation, RestorePhase.STAGED)
 
-                    val extracted = extract(sourceCopy, request.backupPassword, request.kind)
-                    val restored = when (request.kind) {
-                        RestoreKind.FRESH_INSTALL -> restoreFresh(
-                            extracted,
-                            request.newVaultPassword
-                                ?: error("Choose a password for the restored vault"),
-                            request.applyDevicePreferences
-                        )
-                        else -> restoreSameVault(extracted, request.kind, request.applyDevicePreferences)
+                        val extracted = extract(sourceCopy, restoreHeader, request.kind)
+                        val restored = when (request.kind) {
+                            RestoreKind.FRESH_INSTALL -> restoreFresh(
+                                extracted,
+                                request.newVaultPassword
+                                    ?: error("Choose a password for the restored vault"),
+                                request.applyDevicePreferences
+                            )
+                            else -> restoreSameVault(extracted, request.kind, request.applyDevicePreferences)
+                        }
+                        Result.success(restored)
+                    } finally {
+                        restoreHeader.wipe()
                     }
-                    Result.success(restored)
                 } catch (t: Throwable) {
                     // The caller sees a clear error; sensitive state is cleaned up below only
                     // when no original vault was at risk. A cancelled coroutine is not a restore
@@ -170,15 +197,19 @@ class RestoreCoordinator(
         }
 
     /**
-     * Called once at app startup for the main space. Finishes or reverses an interrupted
-     * restore before the UI reads any vault data.
+     * Called once at app startup for every configured vault space. Finishes or reverses an
+     * interrupted restore before the UI reads any vault data.
      */
     suspend fun recoverIfNeeded(): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val journal = if (journalFile.exists()) {
-                runCatching { journalFile.readText() }.getOrNull()?.let(RestoreJournal::fromJson)
-            } else null
-            when (RestoreRecovery.actionFor(journal)) {
+            val journalPresent = journalFile.exists()
+            val rawJournal = if (journalPresent) {
+                runCatching { journalFile.readText() }.getOrNull()
+            } else {
+                null
+            }
+            val hasRollbackCopies = backupDb.exists() || backupFiles.exists()
+            when (RestoreRecovery.actionForRaw(rawJournal, journalPresent, hasRollbackCopies)) {
                 RestoreRecoveryAction.CLEAN_STAGING -> deleteRecursively(staging)
                 RestoreRecoveryAction.DELETE_STAGING -> deleteRecursively(staging)
                 RestoreRecoveryAction.DISCARD_FRESH_INSTALL -> {
@@ -192,33 +223,36 @@ class RestoreCoordinator(
                     }
                 }
                 RestoreRecoveryAction.RESTORE_DB_BACKUP -> {
-                    if (backupDb.exists()) {
-                        db.closeDatabase()
-                        db.databaseFile().delete()
-                        backupDb.copyTo(db.databaseFile(), overwrite = true)
-                    }
+                    rollbackDatabaseFromBackup()
                     deleteRecursively(staging)
                     repository.refresh()
                 }
                 RestoreRecoveryAction.RESTORE_FILE_BACKUP -> {
                     // At FILES_SWAPPED the database has already been replaced with the new one,
                     // so rolling back files alone would leave new rows paired with old blobs.
-                    // Restore both the database and the files.
-                    if (backupDb.exists()) {
-                        db.closeDatabase()
-                        db.databaseFile().delete()
-                        backupDb.copyTo(db.databaseFile(), overwrite = true)
-                    }
-                    if (backupFiles.exists()) {
-                        deleteRecursively(files.vaultDirectory())
-                        files.vaultDirectory().mkdirs()
-                        copyDirectory(backupFiles, files.vaultDirectory())
-                    }
+                    // Restore both the database and the files when their copies are present.
+                    rollbackDatabaseFromBackup()
+                    rollbackFilesFromBackup()
                     deleteRecursively(staging)
                     repository.refresh()
                 }
             }
         }
+    }
+
+    private fun rollbackDatabaseFromBackup() {
+        if (!backupDb.exists()) return
+        db.closeDatabase()
+        DurableFiles.copyFileDurable(backupDb, db.databaseFile())
+    }
+
+    private fun rollbackFilesFromBackup() {
+        if (!backupFiles.exists()) return
+        files.closeActiveReaders()
+        deleteRecursively(files.vaultDirectory())
+        files.vaultDirectory().mkdirs()
+        copyDirectory(backupFiles, files.vaultDirectory())
+        DurableFiles.syncTree(files.vaultDirectory())
     }
 
     private fun prepareStaging() {
@@ -229,7 +263,10 @@ class RestoreCoordinator(
     }
 
     private fun writeJournal(operation: String, phase: RestorePhase) {
-        journalFile.writeText(RestoreJournal.at(operation, phase).toJson())
+        DurableFiles.writeAtomically(
+            journalFile,
+            RestoreJournal.at(operation, phase).toJson().toByteArray(Charsets.UTF_8)
+        )
     }
 
     private fun advanceJournal(phase: RestorePhase) {
@@ -238,7 +275,11 @@ class RestoreCoordinator(
         writeJournal(operation, phase)
     }
 
-    private fun extract(source: File, password: CharArray, kind: RestoreKind): Extracted {
+    private fun extract(
+        source: File,
+        header: BackupArchive.Header,
+        kind: RestoreKind
+    ): Extracted {
         val items = mutableListOf<ItemRow>()
         val collections = mutableListOf<NameRow>()
         val legacy = mutableListOf<NameRow>()
@@ -246,9 +287,9 @@ class RestoreCoordinator(
         var settings: JSONObject? = null
         val fileIds = mutableSetOf<String>()
         val thumbIds = mutableSetOf<String>()
-        return DataInputStream(BufferedInputStream(FileInputStream(source))).use { data ->
-            val header = BackupArchive.readHeader(data, password)
-            try {
+        val sourceStream = FileInputStream(source)
+        sourceStream.channel.position(header.headerBytes.toLong())
+        return DataInputStream(BufferedInputStream(sourceStream)).use { data ->
                 if (kind != RestoreKind.FRESH_INSTALL) {
                     val current = session.masterKeyOrNull()
                     val same = current?.let { Crypto.isEqual(it, header.masterKey) } ?: false
@@ -270,9 +311,12 @@ class RestoreCoordinator(
                         error("Invalid record id in backup")
                     }
                     when (record.type) {
-                            BackupArchive.TYPE_ITEM -> items += decodeItem(
-                                record.id,
-                                reader.readBytes(BackupArchive.MAX_METADATA)
+                            BackupArchive.TYPE_ITEM -> items += ItemStorage.normalizeForRestore(
+                                decodeItem(
+                                    record.id,
+                                    reader.readBytes(BackupArchive.MAX_METADATA)
+                                ),
+                                header.masterKey
                             )
                             BackupArchive.TYPE_COLLECTION -> collections += decodeName(
                                 record.id,
@@ -321,9 +365,6 @@ class RestoreCoordinator(
                     thumbIds = thumbIds,
                     masterKey = header.masterKey.copyOf()
                 )
-            } finally {
-                header.wipe()
-            }
         }
     }
 
@@ -368,7 +409,7 @@ class RestoreCoordinator(
         check(adopted is app.locker.vault.core.UnlockResult.Success) { "Could not open the restored vault" }
         repository.refresh()
         advanceJournal(RestorePhase.COMMITTED)
-        deleteRecursively(staging)
+        cleanupAfterCommit()
 
         // Publish the recovery-code screen only after every byte is committed. If anything
         // above failed, the session stays at SETUP and the restore screen shows the error.
@@ -390,12 +431,26 @@ class RestoreCoordinator(
         kind: RestoreKind,
         applyDevicePreferences: Boolean
     ): RestoreResult {
-        check(session.masterKeyOrNull() != null) { "Unlock the vault first" }
-        val existingItems = db.readItems().associateBy { it.id }
-        val existingCollections = db.readCollections().associateBy { it.id }
-        val existingLegacy = db.readLegacyContacts().associateBy { it.id }
+        val sessionKey = session.masterKeyOrNull() ?: error("Unlock the vault first")
+        val existingItems: Map<String, ItemRow>
+        val existingStorageIds: Map<String, String>
+        val existingCollections: Map<String, NameRow>
+        val existingLegacy: Map<String, NameRow>
+        try {
+            existingItems = db.readItems().associateBy { it.id }
+            existingStorageIds = existingItems.mapValues { (_, row) ->
+                ItemStorage.storageIdOf(row, sessionKey)
+            }
+            existingCollections = db.readCollections().associateBy { it.id }
+            existingLegacy = db.readLegacyContacts().associateBy { it.id }
+        } finally {
+            Crypto.wipe(sessionKey)
+        }
 
-        val finalItems = if (kind == RestoreKind.SAME_VAULT_REPLACE) {
+        val replace = kind == RestoreKind.SAME_VAULT_REPLACE
+        val archiveUpdatedAt = extracted.items.associate { it.id to it.updatedAt }
+        val existingUpdatedAt = existingItems.mapValues { it.value.updatedAt }
+        val finalItems = if (replace) {
             extracted.items
         } else {
             val merged = existingItems.toMutableMap()
@@ -405,12 +460,12 @@ class RestoreCoordinator(
             }
             merged.values.toList()
         }
-        val finalCollections = if (kind == RestoreKind.SAME_VAULT_REPLACE) {
+        val finalCollections = if (replace) {
             extracted.collections
         } else {
             (existingCollections + extracted.collections.associateBy { it.id }).values.toList()
         }
-        val finalLegacy = if (kind == RestoreKind.SAME_VAULT_REPLACE) {
+        val finalLegacy = if (replace) {
             extracted.legacy
         } else {
             (existingLegacy + extracted.legacy.associateBy { it.id }).values.toList()
@@ -422,58 +477,64 @@ class RestoreCoordinator(
             finalItems.forEach(stagingDb::insertItemRow)
             finalCollections.forEach(stagingDb::insertCollectionRow)
             finalLegacy.forEach(stagingDb::insertLegacyRow)
-            extracted.profile?.let(stagingDb::saveProfile)
+            val profileToRestore = RestoreFilePlanner.restoredProfile(
+                replace = replace,
+                current = db.readProfile(),
+                archive = extracted.profile
+            )
+            profileToRestore?.let(stagingDb::saveProfile)
             stagingDb.checkpoint()
         } finally {
             stagingDb.closeDatabase()
         }
 
-        if (kind == RestoreKind.SAME_VAULT_MERGE) {
-            val live = files.vaultDirectory()
-            live.mkdirs()
-            live.listFiles()?.forEach { file ->
-                val id = file.name.substringBeforeLast('.')
-                val isOverridden = when {
-                    file.name.endsWith(".thumb") -> id in extracted.thumbIds
-                    file.name.endsWith(".bin") -> id in extracted.fileIds
-                    else -> true
-                }
-                if (!isOverridden) copyFile(file, File(newFiles, file.name))
-            }
-        }
-        stagedFiles.listFiles()?.forEach { copyFile(it, File(newFiles, it.name)) }
+        val live = files.vaultDirectory()
+        live.mkdirs()
+        val plan = RestoreFilePlanner.plan(
+            replace = replace,
+            existingUpdatedAt = existingUpdatedAt,
+            existingStorageIds = existingStorageIds,
+            archiveUpdatedAt = archiveUpdatedAt,
+            archiveFileIds = extracted.fileIds,
+            archiveThumbIds = extracted.thumbIds,
+            liveFilenames = live.listFiles()?.map { it.name }?.toSet().orEmpty()
+        )
+        RestoreFilePlanner.materialize(live, stagedFiles, newFiles, plan)
 
         // Build both rollback copies BEFORE the journal says a swap has started. A crash while
         // copying them then leaves the live vault untouched and the journal at STAGED, which is
         // safely discarded on the next launch.
         db.checkpoint()
         db.closeDatabase()
-        val backupDbTemp = File(staging, "backup_vault.db.tmp")
-        db.databaseFile().copyTo(backupDbTemp, overwrite = true)
-        backupDb.delete()
-        check(backupDbTemp.renameTo(backupDb)) { "Could not stage the rollback database" }
+        deleteRecursively(backupDb)
+        DurableFiles.copyFileDurable(db.databaseFile(), backupDb)
+        DurableFiles.syncDirectory(staging)
 
         val backupFilesTemp = File(staging, "backup_files_tmp")
         deleteRecursively(backupFilesTemp)
         files.vaultDirectory().takeIf { it.exists() }?.let { copyDirectory(it, backupFilesTemp) }
+        DurableFiles.syncTree(backupFilesTemp)
         deleteRecursively(backupFiles)
         check(backupFilesTemp.renameTo(backupFiles)) { "Could not stage the rollback files" }
+        DurableFiles.syncDirectory(staging)
 
         advanceJournal(RestorePhase.DB_SWAPPED)
         db.databaseFile().delete()
         stagingDbFile.copyTo(db.databaseFile(), overwrite = true)
+        DurableFiles.syncFile(db.databaseFile())
 
         advanceJournal(RestorePhase.FILES_SWAPPED)
         deleteRecursively(files.vaultDirectory())
         files.vaultDirectory().mkdirs()
         copyDirectory(newFiles, files.vaultDirectory())
+        DurableFiles.syncTree(files.vaultDirectory())
 
         repository.refresh()
         val restoredSettings = SettingsBackup.apply(
             preferences, extracted.settings, applyDevicePreferences
         )
         advanceJournal(RestorePhase.COMMITTED)
-        deleteRecursively(staging)
+        cleanupAfterCommit()
         return RestoreResult(
             itemsRestored = extracted.items.size,
             collectionsRestored = extracted.collections.size,
@@ -482,6 +543,17 @@ class RestoreCoordinator(
             biometricReEnrollNeeded = restoredSettings.biometricReEnrollNeeded,
             devicePreferencesApplied = applyDevicePreferences && restoredSettings.applied
         )
+    }
+
+    /** Removes staged rollback copies first and the journal last, so commit cleanup is retryable. */
+    private fun cleanupAfterCommit() {
+        staging.listFiles()?.forEach { child ->
+            if (child != journalFile) {
+                if (child.isDirectory) deleteRecursively(child) else child.delete()
+            }
+        }
+        journalFile.delete()
+        deleteRecursively(staging)
     }
 
     private fun installStagedFiles(extracted: Extracted) {
@@ -544,7 +616,7 @@ class RestoreCoordinator(
     }
 
     private fun copy(source: Uri, target: File, maxBytes: Long = Long.MAX_VALUE) {
-        resolver.openInputStream(source)?.use { input: InputStream ->
+        resolver.openInputStream(source)?.buffered()?.use { input: InputStream ->
             val output = java.io.FileOutputStream(target)
             val buffer = ByteArray(128 * 1024)
             var total = 0L

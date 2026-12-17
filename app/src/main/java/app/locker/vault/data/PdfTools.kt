@@ -82,23 +82,34 @@ object PdfTools {
         widthPx: Int = DEFAULT_RENDER_WIDTH
     ): Boolean = withContext(Dispatchers.IO) {
         if (sources.isEmpty()) return@withContext false
-        // Count every part once: each count reopens the (possibly encrypted) source.
+        // Count each part once before writing; each part is then opened a single time for all
+        // of its pages instead of reopening the encrypted renderer page after page.
         val parts = sources.map { it to pageCount(it) }.filter { it.second > 0 }
         if (parts.isEmpty()) return@withContext false
         val total = parts.sumOf { it.second }
         if (total == 0 || total > MAX_PAGES) return@withContext false
-        // Open one renderer at a time: a merged document can be large and the host is small.
-        buildPdf(output, total) { overall ->
-            var remaining = overall
+        val document = PdfDocument()
+        var written = 0
+        return@withContext try {
             for ((part, count) in parts) {
-                if (remaining < count) {
-                    return@buildPdf withRenderer(part) { renderer ->
-                        renderPage(renderer, remaining, widthPx)
+                val opened = withRenderer(part) { renderer ->
+                    for (index in 0 until count) {
+                        val bitmap = renderPage(renderer, index, widthPx) ?: continue
+                        addRenderedPage(document, bitmap, written + 1)
+                        bitmap.recycle()
+                        written++
                     }
+                    true
                 }
-                remaining -= count
+                if (opened != true) return@withContext false
             }
-            null
+            if (written == 0) return@withContext false
+            output.outputStream().use { document.writeTo(it) }
+            true
+        } catch (_: Throwable) {
+            false
+        } finally {
+            document.close()
         }
     }
 
@@ -216,19 +227,7 @@ object PdfTools {
         return try {
             for (index in 0 until pageCount) {
                 val bitmap = render(index) ?: continue
-                val ratio = bitmap.height.toFloat() / bitmap.width.coerceAtLeast(1)
-                val widthPt = 595
-                val heightPt = (widthPt * ratio).toInt().coerceIn(1, 20_000)
-                val info = PdfDocument.PageInfo.Builder(widthPt, heightPt, written + 1).create()
-                val page = document.startPage(info)
-                page.canvas.drawColor(Color.WHITE)
-                page.canvas.drawBitmap(
-                    bitmap,
-                    null,
-                    RectF(0f, 0f, widthPt.toFloat(), heightPt.toFloat()),
-                    Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
-                )
-                document.finishPage(page)
+                addRenderedPage(document, bitmap, written + 1)
                 written++
                 bitmap.recycle()
             }
@@ -240,6 +239,22 @@ object PdfTools {
         } finally {
             document.close()
         }
+    }
+
+    private fun addRenderedPage(document: PdfDocument, bitmap: Bitmap, pageNumber: Int) {
+        val ratio = bitmap.height.toFloat() / bitmap.width.coerceAtLeast(1)
+        val widthPt = 595
+        val heightPt = (widthPt * ratio).toInt().coerceIn(1, 20_000)
+        val info = PdfDocument.PageInfo.Builder(widthPt, heightPt, pageNumber).create()
+        val page = document.startPage(info)
+        page.canvas.drawColor(Color.WHITE)
+        page.canvas.drawBitmap(
+            bitmap,
+            null,
+            RectF(0f, 0f, widthPt.toFloat(), heightPt.toFloat()),
+            Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+        )
+        document.finishPage(page)
     }
 
     /**

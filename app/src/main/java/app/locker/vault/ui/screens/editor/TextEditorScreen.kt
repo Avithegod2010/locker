@@ -156,6 +156,34 @@ fun TextEditorScreen(
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
+    val initialTitle = existing?.title.orEmpty()
+    val initialBody = existing?.body.orEmpty()
+    val initialUsername = existing?.username.orEmpty()
+    val initialPassword = existing?.password.orEmpty()
+    val initialLocation = existing?.location.orEmpty()
+    val initialWebsite = existing?.website.orEmpty()
+    val initialOtpSecret = existing?.otpSecret.orEmpty()
+    val initialTags = existing?.tags ?: emptyList()
+    val initialFields = existing?.fields ?: emptyList()
+    val initialFavorite = existing?.favorite ?: false
+    val initialCollections = existing?.collectionIds ?: listOfNotNull(initialCollectionId)
+    val initialExpiresAt = existing?.expiresAt ?: 0L
+    val initialRequireBiometric = existing?.requireBiometric ?: false
+    val dirty = title != initialTitle ||
+        body != initialBody ||
+        username != initialUsername ||
+        password != initialPassword ||
+        location != initialLocation ||
+        website != initialWebsite ||
+        otpSecret != initialOtpSecret ||
+        tags != initialTags ||
+        tagInput.isNotBlank() ||
+        customFields != initialFields ||
+        favorite != initialFavorite ||
+        selectedCollections != initialCollections ||
+        expiresAt != initialExpiresAt ||
+        requireBiometric != initialRequireBiometric
+
     val requiredSatisfied = when (effectiveType) {
         VaultType.SECRET -> title.isNotBlank()
         VaultType.NOTE -> body.isNotBlank()
@@ -223,6 +251,7 @@ fun TextEditorScreen(
         onBack = onBack,
         saveEnabled = requiredSatisfied,
         saving = saving,
+        dirty = dirty,
         onSave = { save() }
     ) {
         Spacer(Modifier.height(14.dp))

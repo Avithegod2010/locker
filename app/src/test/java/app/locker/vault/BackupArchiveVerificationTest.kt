@@ -285,4 +285,22 @@ class BackupArchiveVerificationTest {
         assertFalse(message.contains("password", ignoreCase = true) &&
             !message.equals("Incorrect backup password", ignoreCase = true))
     }
+
+    @Test
+    fun headerBytesMatchesStreamPositionAndVerifyBodyMatchesVerify() {
+        val archive = build()
+        val source = ByteArrayInputStream(archive)
+        val data = java.io.DataInputStream(source)
+        val header = BackupArchive.readHeader(data, password)
+        try {
+            val consumed = archive.size - source.available()
+            assertEquals(consumed, header.headerBytes)
+            val bodyReport = BackupArchive.verifyBody(data, header)
+            val directReport = BackupArchive.verify(ByteArrayInputStream(archive), password)
+            assertTrue(bodyReport.isHealthy)
+            assertEquals(directReport, bodyReport)
+        } finally {
+            header.wipe()
+        }
+    }
 }

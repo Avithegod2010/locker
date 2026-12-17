@@ -38,6 +38,7 @@ android {
         targetSdk = 35
         versionCode = 20
         versionName = "1.17.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -58,7 +59,8 @@ android {
 
     buildTypes {
         debug {
-            applicationIdSuffix = ".debug"
+            val debugSuffix = (project.findProperty("lockerDebugSuffix") as String?) ?: ".debug"
+            applicationIdSuffix = debugSuffix
             versionNameSuffix = "-debug"
             buildConfigField("boolean", "DEV_BUILD", "true")
         }
@@ -92,6 +94,10 @@ android {
     lint {
         checkReleaseBuilds = false
         abortOnError = false
+    }
+
+    testOptions {
+        animationsDisabled = true
     }
 }
 
@@ -128,9 +134,19 @@ dependencies {
     implementation("org.bouncycastle:bcprov-jdk18on:1.87")
     implementation("com.google.mlkit:text-recognition:16.0.1")
     implementation("com.google.zxing:core:3.5.4")
+    implementation("net.lingala.zip4j:zip4j:2.11.5")
+    implementation("com.github.junrar:junrar:8.1.2")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20260814")
 
+    androidTestImplementation(composeBom)
+    androidTestImplementation("androidx.test.ext:junit:1.3.0")
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("androidx.test:rules:1.7.0")
+    androidTestImplementation("androidx.test:core-ktx:1.7.0")
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+
     debugImplementation("androidx.compose.ui:ui-tooling")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

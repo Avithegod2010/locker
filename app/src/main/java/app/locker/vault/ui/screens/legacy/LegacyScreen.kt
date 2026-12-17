@@ -55,6 +55,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.locker.vault.core.CollectionLocks
 import app.locker.vault.core.ContactImport
 import app.locker.vault.core.ImportedContact
 import app.locker.vault.data.LegacyContact
@@ -132,6 +133,14 @@ fun LegacyScreen(
         }
     }
     val contacts by app.repository.legacyContacts.collectAsStateWithLifecycle()
+    val collections by app.repository.collections.collectAsStateWithLifecycle()
+    val unlockedCollections by app.unlockedCollections.collectAsStateWithLifecycle()
+    val visibleContacts = remember(contacts, collections, unlockedCollections) {
+        contacts.filter { contact ->
+            val folder = contact.collectionId
+            folder == null || !CollectionLocks.isHidden(folder, collections, unlockedCollections)
+        }
+    }
     var editing by remember { mutableStateOf<LegacyContact?>(null) }
     var adding by remember { mutableStateOf(openAddInitially) }
     var confirmDelete by remember { mutableStateOf<LegacyContact?>(null) }
@@ -200,7 +209,7 @@ fun LegacyScreen(
                 }
             }
 
-            if (contacts.isEmpty()) {
+            if (visibleContacts.isEmpty()) {
                 item {
                     EmptyState(
                         icon = Icons.Rounded.Person,
@@ -209,7 +218,7 @@ fun LegacyScreen(
                     )
                 }
             } else {
-                items(contacts, key = { it.id }) { contact ->
+                items(visibleContacts, key = { it.id }) { contact ->
                     LegacyCard(
                         contact = contact,
                         onEdit = { editing = contact },

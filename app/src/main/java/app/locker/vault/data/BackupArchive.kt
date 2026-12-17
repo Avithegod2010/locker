@@ -70,7 +70,9 @@ object BackupArchive {
         val backupKey: ByteArray,
         val manifest: JSONObject,
         val prefix: ByteArray,
-        val kdfVersion: Int
+        val kdfVersion: Int,
+        /** Exact byte length of the header, so a later pass can skip it without re-deriving. */
+        val headerBytes: Int
     ) {
         fun wipe() {
             Crypto.wipe(masterKey, backupKey, prefix)
@@ -219,7 +221,9 @@ object BackupArchive {
                 } catch (_: Exception) {
                     throw ArchiveException(Issue.DAMAGED_MANIFEST, "Backup manifest is damaged")
                 }
-                return Header(master, derived, manifest, prefix, kdfVersion)
+                val headerBytes = MAGIC.size + 4 + 4 + 4 + salt.size + 4 + wrappedMaster.size +
+                    4 + manifestBlob.size + 4 + 8
+                return Header(master, derived, manifest, prefix, kdfVersion, headerBytes)
             } catch (t: Throwable) {
                 Crypto.wipe(derived)
                 throw t
@@ -331,7 +335,22 @@ object BackupArchive {
             return VerificationReport(0, 0, 0, 0, 0, 0, 0, 0, 0L, false, listOf(Issue.UNREADABLE_HEADER))
         }
         try {
-            val issues = mutableListOf<Issue>()
+            return verifyBody(data, header, limits)
+        } finally {
+            header.wipe()
+        }
+    }
+
+    /**
+     * Verifies every record after a header was already read and authenticated. The caller owns
+     * [header] and must wipe it; [data] must be positioned immediately after the header bytes.
+     */
+    fun verifyBody(
+        data: DataInputStream,
+        header: Header,
+        limits: Limits = Limits()
+    ): VerificationReport {
+        val issues = mutableListOf<Issue>()
             val manifest = header.manifest
             if (manifest.optInt("format", -1) != FORMAT_VERSION) issues += Issue.UNSUPPORTED_FORMAT
             val declaredItems = manifest.optInt("itemCount", -1)
@@ -507,22 +526,19 @@ object BackupArchive {
             if (fileBackedItems.any { it !in fileIds }) issues += Issue.MISSING_FILE_BODY
             if (thumbBackedItems.any { it !in thumbIds }) issues += Issue.MISSING_THUMBNAIL
 
-            return VerificationReport(
-                formatVersion = FORMAT_VERSION,
-                kdfVersion = header.kdfVersion,
-                itemCount = itemsSeen,
-                collectionCount = collectionsSeen,
-                legacyCount = legacySeen,
-                fileCount = fileIds.size,
-                thumbCount = thumbIds.size,
-                totalBytes = actualBytes,
-                createdAt = manifest.optLong("createdAt", 0L),
-                checksumOk = checksumOk,
-                issues = issues.distinct()
-            )
-        } finally {
-            header.wipe()
-        }
+        return VerificationReport(
+            formatVersion = FORMAT_VERSION,
+            kdfVersion = header.kdfVersion,
+            itemCount = itemsSeen,
+            collectionCount = collectionsSeen,
+            legacyCount = legacySeen,
+            fileCount = fileIds.size,
+            thumbCount = thumbIds.size,
+            totalBytes = actualBytes,
+            createdAt = manifest.optLong("createdAt", 0L),
+            checksumOk = checksumOk,
+            issues = issues.distinct()
+        )
     }
 
     private val discardOutput = object : OutputStream() {

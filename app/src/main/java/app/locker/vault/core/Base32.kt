@@ -114,8 +114,12 @@ object Base32 {
         val digits = normalized.filter { it.isDigit() }
         if (digits.length == NUMERIC_TOTAL_DIGITS) {
             val secretDigits = digits.substring(0, NUMERIC_SECRET_DIGITS)
-            if (checkDigit(secretDigits) != digits.last()) return null
-            return secretDigits.toByteArray(Charsets.UTF_8)
+            if (checkDigit(secretDigits) == digits.last()) {
+                return secretDigits.toByteArray(Charsets.UTF_8)
+            }
+            // A legacy Base32 key can happen to contain exactly 25 digit characters.
+            // Only treat the input as numeric when its check digit matches; otherwise
+            // fall through and try the legacy Base32 decode and checksum as well.
         }
         val decoded = decode(display) ?: return null
         if (decoded.size != 33) return null

@@ -109,10 +109,12 @@ fun ImportContactsContent() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val contacts by app.repository.legacyContacts.collectAsStateWithLifecycle()
+    val collections by app.repository.collections.collectAsStateWithLifecycle()
 
     var candidates by remember { mutableStateOf<List<ImportedContact>>(emptyList()) }
     var fileLabel by remember { mutableStateOf<String?>(null) }
     var selected by remember { mutableStateOf<Set<Int>>(emptySet()) }
+    var selectedCollectionId by remember { mutableStateOf<String?>(null) }
     var skipDuplicates by remember { mutableStateOf(true) }
     var parsing by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
@@ -245,6 +247,12 @@ fun ImportContactsContent() {
                     onCheckedChange = { skipDuplicates = it }
                 )
             }
+            Spacer(Modifier.height(4.dp))
+            ImportDestinationSection(
+                collections = collections,
+                selectedCollectionId = selectedCollectionId,
+                onSelect = { selectedCollectionId = it }
+            )
             SettingsSectionTitle("Contacts")
             SettingsGroup {
                 candidates.forEachIndexed { index, contact ->
@@ -280,7 +288,8 @@ fun ImportContactsContent() {
                                         name = contact.name,
                                         relationship = contact.relationship,
                                         contact = contact.contact,
-                                        notes = contact.notes
+                                        notes = contact.notes,
+                                        collectionId = selectedCollectionId
                                     )
                                 }
                                 if (added.isSuccess && added.getOrNull()?.isSuccess == true) imported++ else failed++

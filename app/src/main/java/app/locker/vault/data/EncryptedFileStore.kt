@@ -25,6 +25,7 @@ import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.security.MessageDigest
 import java.util.Collections
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
 
@@ -111,13 +112,22 @@ class EncryptedFileStore(context: Context, dirName: String = "vault") {
         itemId: String,
         mimeType: String,
         masterKey: ByteArray,
-        generateThumbnail: Boolean
+        generateThumbnail: Boolean,
+        blobId: String = itemId
     ): ImportedFile = withContext(Dispatchers.IO) {
         val fileKey = Crypto.randomBytes(Crypto.MASTER_KEY_BYTES)
-        val target = encryptedFile(itemId)
-        val temp = File(target.parentFile, "${target.name}.tmp")
+        val storageId = ItemStorage.storageId(itemId, blobId)
+        val target = encryptedFile(storageId)
+        val thumbTarget = thumbnailFile(storageId)
+        // Never overwrite a pre-existing blob. Replacements deliberately use a fresh blob id,
+        // so an existing file here is unrelated data that must not be touched on failure.
+        check(!target.exists() && !thumbTarget.exists()) { "Encrypted file already exists" }
+        val temp = File(target.parentFile, "${target.name}.${UUID.randomUUID()}.tmp")
+        val thumbTemp = File(thumbTarget.parentFile, "${thumbTarget.name}.${UUID.randomUUID()}.tmp")
         var size = 0L
         var hash = ""
+        var createdTarget = false
+        var createdThumb = false
         try {
             // Read capture date and dimensions for encrypted in-app details; the original bytes
             // including any metadata are stored unchanged.
@@ -135,26 +145,33 @@ class EncryptedFileStore(context: Context, dirName: String = "vault") {
                 hash = result.second
             } ?: throw IllegalStateException("Could not open the selected file")
             if (!temp.renameTo(target)) {
-                temp.copyTo(target, overwrite = true)
+                check(!target.exists()) { "Encrypted file already exists" }
+                temp.copyTo(target, overwrite = false)
                 temp.delete()
             }
+            createdTarget = true
 
             var hasThumb = false
             if (generateThumbnail) {
                 val video = mimeType.startsWith("video/")
                 val thumbBytes = runCatching { createThumbnail(uri, video) }.getOrNull()
                 if (thumbBytes != null) {
-                    val thumbTarget = thumbnailFile(itemId)
                     runCatching {
                         writeEncryptedBytes(
                             thumbBytes,
-                            thumbTarget,
+                            thumbTemp,
                             fileKey,
                             itemId,
                             KIND_THUMB
                         )
+                        if (!thumbTemp.renameTo(thumbTarget)) {
+                            check(!thumbTarget.exists()) { "Encrypted thumbnail already exists" }
+                            thumbTemp.copyTo(thumbTarget, overwrite = false)
+                            thumbTemp.delete()
+                        }
+                        createdThumb = true
                     }
-                    hasThumb = thumbTarget.exists() && thumbTarget.length() > 0
+                    hasThumb = createdThumb && thumbTarget.exists() && thumbTarget.length() > 0
                 }
             }
 
@@ -176,10 +193,15 @@ class EncryptedFileStore(context: Context, dirName: String = "vault") {
             )
         } catch (t: Throwable) {
             temp.delete()
-            target.delete()
-            thumbnailFile(itemId).delete()
+            thumbTemp.delete()
+            // Only this call's freshly created files may be removed. The old live blob is
+            // never addressed here because callers pass a fresh blob id for replacements.
+            if (createdTarget) runCatching { target.delete() }
+            if (createdThumb) runCatching { thumbTarget.delete() }
             throw t
         } finally {
+            if (temp.exists()) runCatching { temp.delete() }
+            if (thumbTemp.exists()) runCatching { thumbTemp.delete() }
             Crypto.wipe(fileKey)
         }
     }
@@ -197,9 +219,11 @@ class EncryptedFileStore(context: Context, dirName: String = "vault") {
         newItemId: String
     ): ImportedFile = withContext(Dispatchers.IO) {
         val target = encryptedFile(newItemId)
-        val temp = File(target.parentFile, "${target.name}.tmp")
+        check(!target.exists()) { "Encrypted file already exists" }
+        val temp = File(target.parentFile, "${target.name}.${UUID.randomUUID()}.tmp")
         val fileKey = unwrapFileKey(masterKey, item)
             ?: throw IllegalStateException("Could not read the original file key")
+        var createdTarget = false
         try {
             val reader = openReader(masterKey, item)
                 ?: throw IllegalStateException("The original file is missing")
@@ -212,9 +236,11 @@ class EncryptedFileStore(context: Context, dirName: String = "vault") {
                     kind = KIND_FILE
                 )
                 if (!temp.renameTo(target)) {
-                    temp.copyTo(target, overwrite = true)
+                    check(!target.exists()) { "Encrypted file already exists" }
+                    temp.copyTo(target, overwrite = false)
                     temp.delete()
                 }
+                createdTarget = true
                 val wrapped = Crypto.encrypt(
                     masterKey,
                     fileKey,
@@ -234,9 +260,10 @@ class EncryptedFileStore(context: Context, dirName: String = "vault") {
             }
         } catch (t: Throwable) {
             temp.delete()
-            target.delete()
+            if (createdTarget) runCatching { target.delete() }
             throw t
         } finally {
+            if (temp.exists()) runCatching { temp.delete() }
             Crypto.wipe(fileKey)
         }
     }
@@ -266,7 +293,7 @@ class EncryptedFileStore(context: Context, dirName: String = "vault") {
         thumbnail: Boolean = false,
         maxBytes: Long = 96L * 1024 * 1024
     ): ByteArray? = withContext(Dispatchers.IO) {
-                val target = if (thumbnail) thumbnailFile(item.id) else encryptedFile(item.id)
+                val target = storageFile(item, thumbnail)
         if (!target.exists()) return@withContext null
         val fileKey = unwrapFileKey(masterKey, item) ?: return@withContext null
         try {
@@ -299,7 +326,7 @@ class EncryptedFileStore(context: Context, dirName: String = "vault") {
      * closes every live reader as well.
      */
     fun openReader(masterKey: ByteArray, item: VaultItem, thumbnail: Boolean = false): EncryptedFileReader? {
-        val target = if (thumbnail) thumbnailFile(item.id) else encryptedFile(item.id)
+        val target = storageFile(item, thumbnail)
         if (!target.exists()) return null
         val fileKey = unwrapFileKey(masterKey, item) ?: return null
         return try {
@@ -332,7 +359,7 @@ class EncryptedFileStore(context: Context, dirName: String = "vault") {
         masterKey: ByteArray,
         item: VaultItem
     ): File? = withContext(Dispatchers.IO) {
-        val target = encryptedFile(item.id)
+        val target = storageFile(item, thumbnail = false)
         if (!target.exists()) return@withContext null
         val safeName = safeFileName(item.fileName.ifBlank { item.title })
         val outputFile = File(shareDir, "${item.id}_${System.currentTimeMillis()}_$safeName").apply {
@@ -406,7 +433,7 @@ class EncryptedFileStore(context: Context, dirName: String = "vault") {
         item: VaultItem,
         output: OutputStream
     ): Boolean = withContext(Dispatchers.IO) {
-        val target = encryptedFile(item.id)
+        val target = storageFile(item, thumbnail = false)
         if (!target.exists()) return@withContext false
         val fileKey = unwrapFileKey(masterKey, item) ?: return@withContext false
         try {
@@ -428,16 +455,18 @@ class EncryptedFileStore(context: Context, dirName: String = "vault") {
     /** Directory holding the encrypted blobs. Exposed for staged, recoverable restores. */
     fun vaultDirectory(): File = vaultDir
 
-    fun rawFile(itemId: String): File = encryptedFile(itemId)
+    fun rawFile(itemId: String, blobId: String = ""): File =
+        encryptedFile(ItemStorage.storageId(itemId, blobId))
 
-    fun rawThumbnail(itemId: String): File = thumbnailFile(itemId)
+    fun rawThumbnail(itemId: String, blobId: String = ""): File =
+        thumbnailFile(ItemStorage.storageId(itemId, blobId))
 
-    fun writeRawFile(itemId: String, input: InputStream) {
-        writeRaw(encryptedFile(itemId), input)
+    fun writeRawFile(itemId: String, input: InputStream, blobId: String = "") {
+        writeRaw(encryptedFile(ItemStorage.storageId(itemId, blobId)), input)
     }
 
-    fun writeRawThumbnail(itemId: String, input: InputStream) {
-        writeRaw(thumbnailFile(itemId), input)
+    fun writeRawThumbnail(itemId: String, input: InputStream, blobId: String = "") {
+        writeRaw(thumbnailFile(ItemStorage.storageId(itemId, blobId)), input)
     }
 
     private fun writeRaw(target: File, input: InputStream) {
@@ -453,9 +482,14 @@ class EncryptedFileStore(context: Context, dirName: String = "vault") {
         }
     }
 
-    fun deleteItemFiles(itemId: String) {
-        encryptedFile(itemId).delete()
-        thumbnailFile(itemId).delete()
+    fun deleteBlobFiles(storageId: String) {
+        encryptedFile(storageId).delete()
+        thumbnailFile(storageId).delete()
+    }
+
+    fun deleteItemFiles(itemId: String, blobId: String = "") {
+        val storageId = if (blobId.isBlank()) itemId else ItemStorage.storageId(itemId, blobId)
+        deleteBlobFiles(storageId)
         clearShareCacheFor(itemId)
     }
 
@@ -488,9 +522,14 @@ class EncryptedFileStore(context: Context, dirName: String = "vault") {
         return File(dir, "capture_${System.currentTimeMillis()}.jpg")
     }
 
+    private fun storageFile(item: VaultItem, thumbnail: Boolean): File {
+        val storageId = ItemStorage.storageId(item.id, item.blobId)
+        return if (thumbnail) thumbnailFile(storageId) else encryptedFile(storageId)
+    }
+
     // Ids are UUIDs in normal use. Sanitising here is defence in depth: a restored or imported
     // id must never be able to escape the vault directory through a path separator.
-    private fun safeName(id: String): String = id.replace(Regex("[^A-Za-z0-9_-]"), "_")
+    private fun safeName(id: String): String = ItemStorage.fileStem(id)
 
     private fun encryptedFile(itemId: String) = File(vaultDir, "${safeName(itemId)}.bin")
     private fun thumbnailFile(itemId: String) = File(vaultDir, "${safeName(itemId)}.thumb")

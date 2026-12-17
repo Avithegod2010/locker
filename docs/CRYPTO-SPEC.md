@@ -110,7 +110,7 @@ wrap that protects real vault data.
 
 - Android 8.0 / API 26 minimum; Kotlin/JCE `AES/GCM/NoPadding` and Bouncy Castle
   are available across that range.
-- No `INTERNET` permission; all derivation and encryption happens on-device.
+- Network access is off by default; the `INTERNET` permission is used only by the optional updater. All derivation and encryption happens on-device.
 - Application id is `app.locker.vault`; the release signing certificate is
   unchanged.
 - R8 is disabled for local release builds because of host memory limits.

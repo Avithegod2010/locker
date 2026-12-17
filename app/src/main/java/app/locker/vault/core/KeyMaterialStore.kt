@@ -1,6 +1,7 @@
 package app.locker.vault.core
 
 import android.content.Context
+import android.content.SharedPreferences
 
 data class CreatedVault(
     val masterKey: ByteArray,
@@ -51,7 +52,7 @@ class KeyMaterialStore(context: Context, prefsName: String = "locker_key_materia
                     )
                 )
             )
-            .apply()
+            .commitOrThrow("Could not save the new vault key material")
 
         return CreatedVault(masterKey, recoveryCode)
     }
@@ -95,7 +96,7 @@ class KeyMaterialStore(context: Context, prefsName: String = "locker_key_materia
                         )
                     )
                 )
-                .commit()
+                .commitOrThrow("Could not save the restored vault key material")
             return recoveryCode
         } finally {
             Crypto.wipe(passwordWrapped, recoveryWrapped)
@@ -155,15 +156,23 @@ class KeyMaterialStore(context: Context, prefsName: String = "locker_key_materia
     fun rotateRecovery(masterKey: ByteArray): String {
         val (secret, code) = Base32.createRecoverySecret()
         try {
-            persistRecoveryWrap(masterKey, secret)
+            val salt = Crypto.randomBytes(Crypto.SALT_BYTES)
+            val key = Crypto.deriveKey(secret, salt, Crypto.currentKdfParams)
+            val wrapped = Crypto.encrypt(key, masterKey, AAD_RECOVERY)
+            Crypto.wipe(key)
+            val codeCopy = Crypto.encrypt(
+                masterKey,
+                code.toByteArray(Charsets.UTF_8),
+                AAD_RECOVERY_COPY
+            )
+            // One durable commit keeps the recovery wrap and displayed copy in step: a
+            // crash can never leave the old code pointing at a rotated-away wrap.
             prefs.edit()
-                .putString(
-                    KEY_RECOVERY_CODE_COPY,
-                    Crypto.b64encode(
-                        Crypto.encrypt(masterKey, code.toByteArray(Charsets.UTF_8), AAD_RECOVERY_COPY)
-                    )
-                )
-                .apply()
+                .putInt(KEY_RECOVERY_KDF_VERSION, Crypto.kdfVersion)
+                .putString(KEY_RECOVERY_SALT, Crypto.b64encode(salt))
+                .putString(KEY_RECOVERY_WRAPPED, Crypto.b64encode(wrapped))
+                .putString(KEY_RECOVERY_CODE_COPY, Crypto.b64encode(codeCopy))
+                .commitOrThrow("Could not save the new recovery key")
             return code
         } finally {
             Crypto.wipe(secret)
@@ -179,7 +188,7 @@ class KeyMaterialStore(context: Context, prefsName: String = "locker_key_materia
             .putInt(KEY_KDF_VERSION, Crypto.kdfVersion)
             .putString(KEY_PASSWORD_SALT, Crypto.b64encode(salt))
             .putString(KEY_WRAPPED_MASTER, Crypto.b64encode(wrapped))
-            .apply()
+            .commitOrThrow("Could not save the new password")
     }
 
     private fun persistRecoveryWrap(masterKey: ByteArray, secret: ByteArray) {
@@ -191,7 +200,7 @@ class KeyMaterialStore(context: Context, prefsName: String = "locker_key_materia
             .putInt(KEY_RECOVERY_KDF_VERSION, Crypto.kdfVersion)
             .putString(KEY_RECOVERY_SALT, Crypto.b64encode(salt))
             .putString(KEY_RECOVERY_WRAPPED, Crypto.b64encode(wrapped))
-            .apply()
+            .commitOrThrow("Could not save the new recovery key")
     }
 
     fun verifyPassword(password: CharArray, masterKey: ByteArray): Boolean {
@@ -205,7 +214,7 @@ class KeyMaterialStore(context: Context, prefsName: String = "locker_key_materia
         prefs.edit()
             .putString(KEY_BIOMETRIC_WRAPPED, Crypto.b64encode(ciphertext))
             .putString(KEY_BIOMETRIC_IV, Crypto.b64encode(iv))
-            .apply()
+            .commitOrThrow("Could not save the biometric unlock key")
     }
 
     fun biometricPayload(): BiometricPayload? {
@@ -218,11 +227,15 @@ class KeyMaterialStore(context: Context, prefsName: String = "locker_key_materia
         prefs.edit()
             .remove(KEY_BIOMETRIC_WRAPPED)
             .remove(KEY_BIOMETRIC_IV)
-            .apply()
+            .commitOrThrow("Could not remove the biometric unlock key")
     }
 
     fun wipe() {
-        prefs.edit().clear().apply()
+        prefs.edit().clear().commitOrThrow("Could not erase the vault key material")
+    }
+
+    private fun SharedPreferences.Editor.commitOrThrow(message: String) {
+        if (!commit()) error(message)
     }
 
     private companion object {

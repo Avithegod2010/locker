@@ -50,7 +50,7 @@ never protect real vault data.
 
 ## Autofill associations
 
-Because the app is offline and cannot prove domain ownership, a native app is
+Because autofill does not use the network and cannot prove domain ownership in an asset-links style, a native app is
 trusted only when the canonical host exactly equals its package name or reversed
 DNS labels. There is no package-tail, parent-domain, subdomain or wildcard trust,
 and no dataset is offered for an unverified or local/private destination. A

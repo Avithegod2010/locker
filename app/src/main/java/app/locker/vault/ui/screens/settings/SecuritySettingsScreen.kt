@@ -61,6 +61,7 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import app.locker.vault.BiometricAuthActivity
+import app.locker.vault.VaultSpaceSummary
 import app.locker.vault.autofill.AppSigningIdentity
 import app.locker.vault.autofill.ChromeAutofill
 import app.locker.vault.autofill.ChromeAutofillState
@@ -175,6 +176,12 @@ fun SecuritySettingsScreen(
     var showCalculatorCode by remember { mutableStateOf(false) }
     var showDuress by remember { mutableStateOf(false) }
     var showHidden by remember { mutableStateOf(false) }
+    var showRemoveHidden by remember { mutableStateOf(false) }
+    var removeHiddenConfirm by remember { mutableStateOf("") }
+    var showReplaceHidden by remember { mutableStateOf(false) }
+    var replaceHiddenConfirm by remember { mutableStateOf("") }
+    var pendingHiddenReplacePassword by remember { mutableStateOf<String?>(null) }
+    var hiddenSummary by remember { mutableStateOf(VaultSpaceSummary(0, 0)) }
     var calculatorCode by remember { mutableStateOf("") }
     var duressPassword by remember { mutableStateOf("") }
     var duressConfirm by remember { mutableStateOf("") }
@@ -600,13 +607,10 @@ fun SecuritySettingsScreen(
                         title = "Remove hidden vault",
                         subtitle = "Deletes the hidden space. Your real vault is unaffected.",
                         onClick = {
+                            removeHiddenConfirm = ""
                             scope.launch {
-                                app.clearHiddenPassword()
-                                android.widget.Toast.makeText(
-                                    context,
-                                    "Hidden vault removed",
-                                    android.widget.Toast.LENGTH_SHORT
-                                ).show()
+                                hiddenSummary = app.hiddenSpaceSummary()
+                                showRemoveHidden = true
                             }
                         }
                     )
@@ -973,16 +977,25 @@ fun SecuritySettingsScreen(
                             val value = hiddenPassword
                             hiddenPassword = ""
                             hiddenConfirm = ""
-                            scope.launch {
-                                val result = app.setHiddenPassword(value.toCharArray())
-                                android.widget.Toast.makeText(
-                                    context,
-                                    result.fold(
-                                        { "Hidden vault ready" },
-                                        { it.message ?: "Could not create the hidden vault" }
-                                    ),
-                                    android.widget.Toast.LENGTH_LONG
-                                ).show()
+                            if (settings.hiddenVerifier.isNotBlank()) {
+                                replaceHiddenConfirm = ""
+                                scope.launch {
+                                    hiddenSummary = app.hiddenSpaceSummary()
+                                    pendingHiddenReplacePassword = value
+                                    showReplaceHidden = true
+                                }
+                            } else {
+                                scope.launch {
+                                    val result = app.setHiddenPassword(value.toCharArray())
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        result.fold(
+                                            { "Hidden vault ready" },
+                                            { it.message ?: "Could not create the hidden vault" }
+                                        ),
+                                        android.widget.Toast.LENGTH_LONG
+                                    ).show()
+                                }
                             }
                         }
                     }
@@ -990,6 +1003,114 @@ fun SecuritySettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showHidden = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showRemoveHidden) {
+        AlertDialog(
+            onDismissRequest = { showRemoveHidden = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = RoundedCornerShape(28.dp),
+            title = { Text("Remove hidden vault?") },
+            text = {
+                Column {
+                    Text(
+                        "This permanently erases the hidden vault and its ${hiddenSummary.items} items with ${hiddenSummary.files} encrypted files. Your real vault is unaffected. This cannot be undone.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    LockerTextField(
+                        value = removeHiddenConfirm,
+                        onValueChange = { removeHiddenConfirm = it },
+                        placeholder = "Type REMOVE to confirm",
+                        label = "Confirmation"
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = removeHiddenConfirm.trim().equals("REMOVE", ignoreCase = true),
+                    onClick = {
+                        showRemoveHidden = false
+                        scope.launch {
+                            val result = app.clearHiddenPassword(confirmed = true)
+                            android.widget.Toast.makeText(
+                                context,
+                                result.fold(
+                                    { "Hidden vault removed" },
+                                    { it.message ?: "Could not remove the hidden vault" }
+                                ),
+                                android.widget.Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
+                ) { Text("Remove hidden vault", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRemoveHidden = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showReplaceHidden) {
+        AlertDialog(
+            onDismissRequest = {
+                showReplaceHidden = false
+                pendingHiddenReplacePassword = null
+            },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = RoundedCornerShape(28.dp),
+            title = { Text("Replace hidden vault?") },
+            text = {
+                Column {
+                    Text(
+                        "Setting a new password rebuilds the hidden vault and permanently erases its current ${hiddenSummary.items} items and ${hiddenSummary.files} encrypted files. Type REPLACE to confirm.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    LockerTextField(
+                        value = replaceHiddenConfirm,
+                        onValueChange = { replaceHiddenConfirm = it },
+                        placeholder = "Type REPLACE to confirm",
+                        label = "Confirmation"
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = replaceHiddenConfirm.trim().equals("REPLACE", ignoreCase = true) &&
+                        pendingHiddenReplacePassword != null,
+                    onClick = {
+                        showReplaceHidden = false
+                        val value = pendingHiddenReplacePassword.orEmpty()
+                        pendingHiddenReplacePassword = null
+                        replaceHiddenConfirm = ""
+                        scope.launch {
+                            val result = app.setHiddenPassword(
+                                value.toCharArray(),
+                                confirmedReplace = true
+                            )
+                            android.widget.Toast.makeText(
+                                context,
+                                result.fold(
+                                    { "Hidden vault ready" },
+                                    { it.message ?: "Could not create the hidden vault" }
+                                ),
+                                android.widget.Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
+                ) { Text("Replace hidden vault", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showReplaceHidden = false
+                    pendingHiddenReplacePassword = null
+                    replaceHiddenConfirm = ""
+                }) { Text("Cancel") }
             }
         )
     }

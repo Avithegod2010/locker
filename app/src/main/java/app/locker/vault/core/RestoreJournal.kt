@@ -43,6 +43,28 @@ object RestoreRecovery {
             else -> RestoreRecoveryAction.DELETE_STAGING
         }
     }
+
+    /**
+     * Recovery for the raw journal file. A journal that exists but cannot be parsed is an
+     * unknown phase, not proof that no rollback copy is needed: if rollback copies are
+     * present, restore them instead of deleting the only pre-restore database/files.
+     */
+    fun actionForRaw(
+        raw: String?,
+        journalPresent: Boolean,
+        hasRollbackCopies: Boolean
+    ): RestoreRecoveryAction {
+        if (!journalPresent) return RestoreRecoveryAction.CLEAN_STAGING
+        val parsed = RestoreJournal.fromJson(raw.orEmpty())
+        if (parsed == null) {
+            return if (hasRollbackCopies) {
+                RestoreRecoveryAction.RESTORE_FILE_BACKUP
+            } else {
+                RestoreRecoveryAction.DELETE_STAGING
+            }
+        }
+        return actionFor(parsed)
+    }
 }
 
 /**

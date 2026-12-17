@@ -208,7 +208,9 @@ fun TrashScreen(onBack: () -> Unit) {
                     confirmEmpty = false
                     busy = true
                     scope.launch {
-                        app.repository.emptyTrash()
+                        // Delete exactly the trashed rows visible here; rows hidden by
+                        // locked collections must not be erased unseen.
+                        app.repository.emptyTrash(trashed.map { it.id })
                         busy = false
                     }
                 }) { Text("Empty trash", color = MaterialTheme.colorScheme.error) }

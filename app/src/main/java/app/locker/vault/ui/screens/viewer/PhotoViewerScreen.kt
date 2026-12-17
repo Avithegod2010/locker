@@ -165,6 +165,8 @@ fun PhotoViewerScreen(itemId: String, onBack: () -> Unit) {
                 }.getOrNull()
             }
             loading = false
+        } else {
+            loading = false
         }
     }
 

@@ -209,11 +209,29 @@ class VaultDb(
         )
     }
 
+    /**
+     * Runs [block] inside one SQLite transaction so multi-row writes are all-or-nothing.
+     * Nested calls are supported by SQLiteDatabase's transaction stack.
+     */
+    fun <T> transaction(block: () -> T): T {
+        val database = writableDatabase
+        database.beginTransaction()
+        return try {
+            val result = block()
+            database.setTransactionSuccessful()
+            result
+        } finally {
+            database.endTransaction()
+        }
+    }
+
     fun clearAll() {
-        writableDatabase.delete("items", null, null)
-        writableDatabase.delete("collections", null, null)
-        writableDatabase.delete("legacy_contacts", null, null)
-        writableDatabase.delete("profile", null, null)
+        transaction {
+            writableDatabase.delete("items", null, null)
+            writableDatabase.delete("collections", null, null)
+            writableDatabase.delete("legacy_contacts", null, null)
+            writableDatabase.delete("profile", null, null)
+        }
     }
 
     fun deleteItem(id: String) {

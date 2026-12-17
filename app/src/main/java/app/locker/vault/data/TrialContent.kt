@@ -33,7 +33,7 @@ object TrialContent {
             title = "Welcome to Locker",
             body = "This is a temporary vault so you can look around.\n\n" +
                 "Everything you see is encrypted on this phone before it is written to disk. " +
-                "Nothing is uploaded, and the app has no internet permission at all.\n\n" +
+                "Nothing is uploaded, and network access is off by default.\n\n" +
                 "Set your own password from Security to keep this vault and remove the trial reminders.",
             daysAgo = 0
         ),

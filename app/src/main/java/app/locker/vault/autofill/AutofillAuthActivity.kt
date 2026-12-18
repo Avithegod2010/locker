@@ -180,6 +180,7 @@ class AutofillAuthActivity : FragmentActivity() {
                             onClick = {
                                 if (busy) return@OutlinedButton
                                 busy = true
+                                error = null
                                 val cipher = container.mainSpace.session.prepareBiometricUnlockCipher()
                                 if (cipher == null) {
                                     busy = false
@@ -220,6 +221,10 @@ class AutofillAuthActivity : FragmentActivity() {
                                     onFailure = { message ->
                                         busy = false
                                         error = message
+                                    },
+                                    onCancelled = {
+                                        busy = false
+                                        error = null
                                     }
                                 )
                             },

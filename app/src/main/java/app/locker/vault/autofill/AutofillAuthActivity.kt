@@ -65,6 +65,9 @@ class AutofillAuthActivity : FragmentActivity() {
         )
         val packageName = intent.getStringExtra(EXTRA_PACKAGE_NAME).orEmpty()
         val webDomain = intent.getStringExtra(EXTRA_WEB_DOMAIN).orEmpty()
+        // The framework injects the keyboard's inline request into the auth intent, so the
+        // response returned after unlocking can populate the same suggestion strip.
+        val inlineSpecs = AutofillInlinePresentation.specsFromAuthIntent(intent)
         val container = (application as LockerApp).container
         val canUseBiometric = container.preferences.settings.value.biometricEnabled &&
             container.mainSpace.session.hasBiometricPayload()
@@ -110,7 +113,9 @@ class AutofillAuthActivity : FragmentActivity() {
                         packageName = packageName,
                         webDomain = webDomain,
                         approvedWebsites = approvedWebsites(packageName),
-                        contextPackage = applicationContext.packageName
+                        contextPackage = applicationContext.packageName,
+                        inlineSpecs = inlineSpecs,
+                        context = applicationContext
                     )
                     if (response == null) {
                         setResult(RESULT_CANCELED)

@@ -105,7 +105,10 @@ object AutofillResponseFactory {
                 inlineSpecs.firstOrNull() ?: inlineSpecs.lastOrNull(),
                 "Unlock Locker",
                 "Authenticate to fill saved logins",
-                sender
+                sender,
+                // The field may already contain text; an unpinned empty-value chip is filtered
+                // out by the IME's prefix match, leaving no way to start authentication.
+                pinned = true
             )
         } else null
         ids.forEach { id ->

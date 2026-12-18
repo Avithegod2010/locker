@@ -2,10 +2,13 @@ package app.locker.vault.autofill
 
 import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.graphics.drawable.Icon
 import android.os.Build
+import android.os.Parcelable
 import android.service.autofill.FillRequest
-import android.service.autofill.InlinePresentation
+import android.view.autofill.AutofillManager
+import android.view.inputmethod.InlineSuggestionsRequest
 import android.widget.inline.InlinePresentationSpec
 import androidx.annotation.RequiresApi
 import androidx.autofill.inline.UiVersions
@@ -15,15 +18,26 @@ import app.locker.vault.R
 /**
  * Builds the keyboard suggestion strip introduced in Android 11. The IME owns the presentation
  * specs, so the service only fills the requested slots and falls back to the normal autofill
- * menu when the IME has no inline request (Bitwarden/Proton Pass use the same platform contract).
+ * menu when the IME has no inline request (the same platform contract Bitwarden and Proton Pass
+ * use). All API-30 types are confined to [Api30] so the object can safely be loaded on API 26.
  */
 internal object AutofillInlinePresentation {
     const val MAX_SUGGESTIONS = 5
 
-    /** No platform class in the signature: safe to call from API 26 code paths. */
+    /** No API-30 type in this signature: safe to call from API 26 code paths. */
     fun specsFor(request: FillRequest): List<*> {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return emptyList<Any>()
-        return inlineSpecs(request).take(MAX_SUGGESTIONS)
+        return Api30.specsFromFillRequest(request)
+    }
+
+    /** The framework injects the keyboard's inline request into the auth activity's intent. */
+    fun specsFromAuthIntent(intent: Intent): List<*> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return emptyList<Any>()
+        @Suppress("DEPRECATION")
+        val extra = intent.getParcelableExtra<Parcelable>(
+            AutofillManager.EXTRA_INLINE_SUGGESTIONS_REQUEST
+        )
+        return Api30.specsFromExtra(extra)
     }
 
     fun noOpPendingIntent(context: Context): PendingIntent {
@@ -32,47 +46,59 @@ internal object AutofillInlinePresentation {
         } else {
             PendingIntent.FLAG_UPDATE_CURRENT
         }
-        return PendingIntent.getService(context, 0, android.content.Intent(), flags)
+        return PendingIntent.getService(context, 0, Intent(), flags)
     }
 
-    /** Returns null on unsupported versions/styles; callers keep the popup presentation. */
+    /**
+     * Returns null on unsupported versions/styles; callers keep the popup presentation. The
+     * unlock chip is pinned so it survives the IME's prefix filter once the field contains text.
+     */
     fun presentation(
         context: Context,
         spec: Any?,
         title: String,
         subtitle: String,
-        clickIntent: PendingIntent = noOpPendingIntent(context)
+        clickIntent: PendingIntent = noOpPendingIntent(context),
+        pinned: Boolean = false
     ): Any? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || spec !is InlinePresentationSpec) {
-            return null
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        return Api30.presentation(context, spec, title, subtitle, clickIntent, pinned)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    private object Api30 {
+        fun specsFromFillRequest(request: FillRequest): List<InlinePresentationSpec> =
+            specsFrom(request.inlineSuggestionsRequest)
+
+        fun specsFromExtra(extra: Parcelable?): List<InlinePresentationSpec> =
+            specsFrom(extra as? InlineSuggestionsRequest)
+
+        private fun specsFrom(request: InlineSuggestionsRequest?): List<InlinePresentationSpec> {
+            if (request == null) return emptyList()
+            // SUGGESTION_COUNT_UNLIMITED is negative; take(-1) would throw.
+            val requested = request.maxSuggestionCount
+            val limit = if (requested > 0) minOf(requested, MAX_SUGGESTIONS) else MAX_SUGGESTIONS
+            return request.inlinePresentationSpecs.take(limit)
         }
-        return buildPresentation(context, spec, title, subtitle, clickIntent)
-    }
 
-    @RequiresApi(Build.VERSION_CODES.R)
-    private fun inlineSpecs(request: FillRequest): List<InlinePresentationSpec> {
-        val inlineRequest = request.inlineSuggestionsRequest ?: return emptyList()
-        return inlineRequest.inlinePresentationSpecs.take(
-            minOf(inlineRequest.maxSuggestionCount, MAX_SUGGESTIONS)
-        )
-    }
-
-    @RequiresApi(Build.VERSION_CODES.R)
-    @Suppress("DEPRECATION")
-    private fun buildPresentation(
-        context: Context,
-        spec: InlinePresentationSpec,
-        title: String,
-        subtitle: String,
-        clickIntent: PendingIntent
-    ): InlinePresentation? {
-        if (UiVersions.INLINE_UI_VERSION_1 !in UiVersions.getVersions(spec.style)) return null
-        val content = InlineSuggestionUi.newContentBuilder(clickIntent)
-            .setTitle(title)
-            .setSubtitle(subtitle)
-            .setContentDescription("$title, $subtitle")
-            .setStartIcon(Icon.createWithResource(context, R.mipmap.ic_launcher))
-            .build()
-        return InlinePresentation(content.slice, spec, false)
+        @Suppress("DEPRECATION")
+        fun presentation(
+            context: Context,
+            spec: Any?,
+            title: String,
+            subtitle: String,
+            clickIntent: PendingIntent,
+            pinned: Boolean
+        ): InlinePresentation? {
+            if (spec !is InlinePresentationSpec) return null
+            if (UiVersions.INLINE_UI_VERSION_1 !in UiVersions.getVersions(spec.style)) return null
+            val content = InlineSuggestionUi.newContentBuilder(clickIntent)
+                .setTitle(title)
+                .setSubtitle(subtitle)
+                .setContentDescription("$title, $subtitle")
+                .setStartIcon(Icon.createWithResource(context, R.mipmap.ic_launcher))
+                .build()
+            return InlinePresentation(content.slice, spec, pinned)
+        }
     }
 }

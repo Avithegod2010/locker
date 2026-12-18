@@ -283,6 +283,8 @@ class LockerAutofillService : AutofillService() {
         }
         val flags = AutofillAuthIntentFlags.forSdk(Build.VERSION.SDK_INT)
         val sender = PendingIntent.getActivity(applicationContext, 0, intent, flags)
+        // The same sender is used by the response-level auth and the inline unlock chip so both
+        // paths land in this activity with the identical field ids and origin.
         val response = FillResponse.Builder().setAuthentication(
             ids,
             sender.intentSender,

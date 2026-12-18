@@ -190,7 +190,12 @@ class AutofillAuthActivity : FragmentActivity() {
                                             .unlockWithBiometricCipher(authenticated)
                                         if (result is UnlockResult.Success) {
                                             container.activateMainAfterUnlock()
-                                            returnResponse()
+                                            scope.launch {
+                                                // A fresh-process biometric unlock has no home
+                                                // screen to load the encrypted vault projection.
+                                                runCatching { container.repository.refresh() }
+                                                returnResponse()
+                                            }
                                         } else {
                                             error = "Biometric unlock failed. Use your password."
                                         }

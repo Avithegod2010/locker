@@ -475,7 +475,13 @@ class AppContainer(context: Context) {
                         // The home screen loads the repository through VaultViewModel. An
                         // autofill unlock happens in a fresh process with no home screen, so
                         // load the encrypted items before the response factory reads them.
-                        runCatching { main.repository.refresh() }
+                        val refreshed = runCatching { main.repository.refresh() }
+                        refreshed.exceptionOrNull()?.let { failure ->
+                            if (failure is kotlinx.coroutines.CancellationException) throw failure
+                            return@withContext UnlockResult.Failure(
+                                failure.message ?: "Could not load the restored vault"
+                            )
+                        }
                         UnlockResult.Success
                     }
                     QuietUnlockResult.Invalidated -> {

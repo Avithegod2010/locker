@@ -123,3 +123,20 @@ Device notes: screenshot protection can make the phone display appear black in
 `screencap`; DeX may redirect `uiautomator dump` to the external display. Always
 re-check the resumed activity before trusting taps, and install test builds with
 `adb install -r`. Use `pm clear` only for disposable test data.
+
+## Before a stable release
+
+1. On the exact commit, require Android unit tests, lint, the debug build, and
+   the repository secret scan. The offline APK-gate fixtures only verify the
+   gate's control flow; they are not proof of a real signature.
+2. On an Android test profile/device, install the previous stable signed build
+   and seed a disposable vault with dummy text, a password, and encrypted media.
+   Upgrade in place to the signed candidate without clearing data. Verify vault
+   unlock, content and thumbnails, and Android/Chrome Autofill with dummy data.
+3. In a separate disposable profile, restore a synthetic backup. Exercise Merge
+   with newer and older versions of the same item, an archive without a profile,
+   and interrupted recovery. Do not test recovery against your only vault.
+4. Record the candidate APK hash, signer, build commit, and device/OS results.
+   A subsequent build is not byte-identical evidence unless the hashes match.
+   Stable publication separately validates the exact staged signed APK and
+   rejects a scan or signer failure before upload.

@@ -15,6 +15,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -334,14 +335,15 @@ class EncryptedFileStore(context: Context, dirName: String = "vault") {
     ): File? = withContext(Dispatchers.IO) {
         val target = encryptedFile(item.id)
         if (!target.exists()) return@withContext null
-        val safeName = safeFileName(item.fileName.ifBlank { item.title })
-        val outputFile = File(shareDir, "${item.id}_${System.currentTimeMillis()}_$safeName").apply {
+        val displayName = safeFileName(item.fileName.ifBlank { item.title })
+        val outputFile = File(shareDir, "${safeName(item.id)}_${System.currentTimeMillis()}_$displayName").apply {
             parentFile?.mkdirs()
             // Owner-only permissions inside the app-private cache directory.
             setReadable(true, true)
             setWritable(true, true)
         }
         val fileKey = unwrapFileKey(masterKey, item) ?: return@withContext null
+        var complete = false
         try {
             val ok = outputFile.outputStream().use { output ->
                 decryptToOutput(
@@ -355,19 +357,18 @@ class EncryptedFileStore(context: Context, dirName: String = "vault") {
                     expectedHash = item.contentHash.takeIf { it.isNotBlank() }
                 )
             }
-            if (ok) {
-                // The external viewer/share target gets a short-lived copy, not a permanent one.
-                cleanupScope.launch {
-                    delay(120_000)
-                    runCatching { outputFile.delete() }
-                }
-                outputFile
-            } else {
-                outputFile.delete()
-                null
+            ensureActive()
+            if (!ok) return@withContext null
+            // The external viewer/share target gets a short-lived copy, not a permanent one.
+            cleanupScope.launch {
+                delay(120_000)
+                runCatching { outputFile.delete() }
             }
+            complete = true
+            outputFile
         } finally {
             Crypto.wipe(fileKey)
+            if (!complete) runCatching { outputFile.delete() }
         }
     }
 
@@ -388,17 +389,21 @@ class EncryptedFileStore(context: Context, dirName: String = "vault") {
             setReadable(true, true)
             setWritable(true, true)
         }
-        val ok = MediaMetadataStripper.strip(source, stripped, item.mimeType, remove)
-        source.delete()
-        if (!ok) {
-            stripped.delete()
-            return@withContext null
+        var complete = false
+        try {
+            val ok = MediaMetadataStripper.strip(source, stripped, item.mimeType, remove)
+            ensureActive()
+            if (!ok) return@withContext null
+            cleanupScope.launch {
+                delay(120_000)
+                runCatching { stripped.delete() }
+            }
+            complete = true
+            stripped
+        } finally {
+            runCatching { source.delete() }
+            if (!complete) runCatching { stripped.delete() }
         }
-        cleanupScope.launch {
-            delay(120_000)
-            runCatching { stripped.delete() }
-        }
-        stripped
     }
 
     suspend fun exportToStream(
@@ -431,6 +436,25 @@ class EncryptedFileStore(context: Context, dirName: String = "vault") {
     fun rawFile(itemId: String): File = encryptedFile(itemId)
 
     fun rawThumbnail(itemId: String): File = thumbnailFile(itemId)
+
+    /** Verify a staged encrypted blob against its selected metadata without exporting plaintext. */
+    internal fun validateRestoreBlob(source: File, masterKey: ByteArray, item: VaultItem, thumbnail: Boolean): Boolean {
+        if (!source.isFile) return false
+        val fileKey = unwrapFileKey(masterKey, item) ?: return false
+        return try {
+            val discard = object : OutputStream() {
+                override fun write(b: Int) = Unit
+                override fun write(b: ByteArray, off: Int, len: Int) = Unit
+            }
+            decryptToOutput(
+                source, discard, fileKey, item.id, if (thumbnail) KIND_THUMB else KIND_FILE,
+                Long.MAX_VALUE, if (thumbnail) -1L else item.sizeBytes,
+                if (thumbnail) null else item.contentHash.takeIf { it.isNotBlank() }
+            )
+        } finally {
+            Crypto.wipe(fileKey)
+        }
+    }
 
     fun writeRawFile(itemId: String, input: InputStream) {
         writeRaw(encryptedFile(itemId), input)

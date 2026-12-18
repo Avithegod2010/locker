@@ -86,6 +86,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import app.locker.vault.core.PrivateExports
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.locker.vault.BiometricAuthActivity
 import app.locker.vault.core.Formatting
@@ -188,11 +189,9 @@ fun ItemDetailScreen(
         val remove = pendingExportRemove
         pendingExportRemove = emptySet()
         scope.launch {
-            val ok = runCatching {
-                context.contentResolver.openOutputStream(uri)?.use { output ->
-                    app.repository.exportShareCopy(current, remove, output)
-                } ?: false
-            }.getOrDefault(false)
+            val ok = PrivateExports.writeNewDocument(context.contentResolver, uri) { output ->
+                app.repository.exportShareCopy(current, remove, output)
+            }
             busy = false
             android.widget.Toast.makeText(
                 context,

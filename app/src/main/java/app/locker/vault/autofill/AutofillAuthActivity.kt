@@ -1,9 +1,7 @@
 package app.locker.vault.autofill
 
 import android.content.Intent
-import android.os.Build
 import android.os.Bundle
-import android.view.autofill.AutofillId
 import android.view.autofill.AutofillManager
 import androidx.activity.compose.setContent
 import androidx.fragment.app.FragmentActivity
@@ -31,10 +29,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import app.locker.vault.LockerApp
-import app.locker.vault.core.AutofillAssociations
-import app.locker.vault.core.AutofillCandidate
-import app.locker.vault.core.CollectionLocks
-import app.locker.vault.core.SessionState
+import app.locker.vault.core.AutofillOrigin
 import app.locker.vault.core.UnlockResult
 import app.locker.vault.ui.components.BiometricPromptHelper
 import app.locker.vault.ui.components.LockerTextField
@@ -43,30 +38,43 @@ import app.locker.vault.ui.components.SecureWindow
 import app.locker.vault.ui.theme.LockerTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
- * Launched only through the PendingIntent handed to the autofill framework by
- * [LockerAutofillService]. It authenticates against the real vault, then returns a filled
- * response as an authentication result. Until that point no dataset, item title or credential
- * has ever left the vault: the pre-auth response contains a single static "Unlock" presentation.
- *
- * The activity is not exported. It is started with a PendingIntent created by this app, so
- * another app cannot launch it directly or smuggle in different field ids.
+ * Receives the immutable, one-shot destination from [LockerAutofillService]. When the
+ * app/site relationship cannot be verified offline, the user confirms the destination
+ * before credentials are returned. No credential or saved item title appears beforehand.
  */
 class AutofillAuthActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val bound = intent.extras
         val targets = AutofillTargets(
-            readId(EXTRA_USERNAME_ID),
-            readId(EXTRA_PASSWORD_ID)
+            bound?.readAutofillId("username"),
+            bound?.readAutofillId("password")
         )
-        val packageName = intent.getStringExtra(EXTRA_PACKAGE_NAME).orEmpty()
-        val webDomain = intent.getStringExtra(EXTRA_WEB_DOMAIN).orEmpty()
+        val packageName = bound?.getString("package").orEmpty()
+        val origin = AutofillOrigin.fromBoundRequest(
+            bound?.getString("domain").orEmpty(),
+            bound?.getString("scheme").orEmpty()
+        )
+        val destination = AutofillDestination(packageName, origin, bound?.getString("signer"))
         val container = (application as LockerApp).container
-        val canUseBiometric = container.preferences.settings.value.biometricEnabled &&
-            container.mainSpace.session.hasBiometricPayload()
+        val main = container.mainForAutofill(requireUnlocked = false)
+        if (main == null || packageName.isBlank() || packageName == applicationContext.packageName ||
+            (origin.kind != AutofillOrigin.Kind.NATIVE && origin.kind != AutofillOrigin.Kind.WEB) ||
+            (targets.usernameId == null && targets.passwordId == null) ||
+            !destination.sameSigner(packageManager)
+        ) {
+            setResult(RESULT_CANCELED)
+            finish()
+            return
+        }
+        val wasUnlocked = container.mainForAutofill() === main
+        val canUseBiometric = !wasUnlocked && container.preferences.settings.value.biometricEnabled &&
+            main.session.hasBiometricPayload()
 
         setContent {
             LockerTheme(container.preferences.settings.value) {
@@ -76,39 +84,35 @@ class AutofillAuthActivity : FragmentActivity() {
                 var busy by remember { mutableStateOf(false) }
                 val scope = rememberCoroutineScope()
 
-                fun returnResponse() {
+                suspend fun returnResponse() {
                     if (isFinishing || isDestroyed) return
-                    if (container.session.state.value != SessionState.UNLOCKED ||
-                        container.isSampleOnly || container.isDecoyActive || container.isHiddenActive
-                    ) {
+                    val epoch = main.session.autofillWriteEpoch()
+                    val stillAllowed = {
+                        container.mainForAutofill() === main &&
+                            main.session.autofillWriteEpoch() == epoch &&
+                            destination.sameSigner(packageManager)
+                    }
+                    // Unlocking clears the old projection and does not open Locker's main UI.
+                    // Read the main vault directly without publishing decrypted cache entries.
+                    val snapshot = runCatching {
+                        main.restoreMutex.withLock {
+                            if (!stillAllowed()) null else main.repository.autofillSnapshot(stillAllowed)
+                        }
+                    }.getOrNull()
+                    if (isFinishing || isDestroyed) return
+                    if (snapshot == null || !stillAllowed()) {
                         setResult(RESULT_CANCELED)
                         finish()
                         return
                     }
-                    val collections = container.repository.collections.value
-                    val unlocked = container.unlockedCollections.value
-                    val candidates = container.repository.items.value.map { item ->
-                        AutofillCandidate(
-                            id = item.id,
-                            title = item.title,
-                            username = item.username,
-                            password = item.password,
-                            website = item.website,
-                            deleted = item.deletedAt != null,
-                            archived = item.archivedAt != null,
-                            biometricProtected = item.requireBiometric,
-                            collectionHidden = CollectionLocks.isItemHidden(item, collections, unlocked)
-                        )
-                    }
                     val response = AutofillResponseFactory.build(
-                        targets = targets,
-                        candidates = candidates,
-                        packageName = packageName,
-                        webDomain = webDomain,
-                        approvedWebsites = approvedWebsites(packageName),
-                        contextPackage = applicationContext.packageName
+                        targets,
+                        main.autofillCandidates(snapshot.first, snapshot.second),
+                        destination,
+                        container.approvedAutofillWebsites(packageName, destination.signingFingerprint),
+                        applicationContext.packageName
                     )
-                    if (response == null) {
+                    if (response == null || !stillAllowed()) {
                         setResult(RESULT_CANCELED)
                     } else {
                         setResult(
@@ -128,14 +132,30 @@ class AutofillAuthActivity : FragmentActivity() {
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Spacer(Modifier.height(36.dp))
-                    Text("Unlock Locker", style = MaterialTheme.typography.headlineSmall)
+                    Text(if (wasUnlocked) "Confirm autofill" else "Unlock Locker", style = MaterialTheme.typography.headlineSmall)
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        "Authentication is required before Locker can fill a saved login here.",
+                        if (origin.kind == AutofillOrigin.Kind.WEB) {
+                            "Fill a saved login for ${origin.host} in $packageName? Locker cannot independently verify the site in this app. Continue only if you recognize both."
+                        } else {
+                            "Continue only if you recognize this app: $packageName."
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(Modifier.height(24.dp))
+                    if (wasUnlocked) {
+                        PrimaryButton(
+                            text = "Fill this destination",
+                            enabled = !busy,
+                            onClick = {
+                                busy = true
+                                scope.launch { returnResponse() }
+                            }
+                        )
+                        OutlinedButton(onClick = { finish() }) { Text("Cancel") }
+                        return@Column
+                    }
                     LockerTextField(
                         value = password,
                         onValueChange = { password = it },
@@ -154,20 +174,23 @@ class AutofillAuthActivity : FragmentActivity() {
                         text = "Unlock and fill",
                         enabled = !busy && password.isNotEmpty(),
                         onClick = {
+                            if (container.mainForAutofill(requireUnlocked = false) !== main) {
+                                finish()
+                                return@PrimaryButton
+                            }
                             busy = true
                             error = null
                             val chars = password.toCharArray()
                             scope.launch {
                                 val result = withContext(Dispatchers.Default) {
-                                    container.mainSpace.session.unlockWithPassword(chars)
+                                    main.session.unlockWithPassword(chars)
                                 }
                                 chars.fill('\u0000')
                                 password = ""
-                                busy = false
                                 if (result is UnlockResult.Success) {
-                                    container.activateMainAfterUnlock()
                                     returnResponse()
                                 } else {
+                                    busy = false
                                     error = "Could not unlock. Check the vault password."
                                 }
                             }
@@ -176,8 +199,13 @@ class AutofillAuthActivity : FragmentActivity() {
                     if (canUseBiometric) {
                         Spacer(Modifier.height(10.dp))
                         OutlinedButton(
+                            enabled = !busy,
                             onClick = {
-                                val cipher = container.mainSpace.session.prepareBiometricUnlockCipher()
+                                if (container.mainForAutofill(requireUnlocked = false) !== main) {
+                                    finish()
+                                    return@OutlinedButton
+                                }
+                                val cipher = main.session.prepareBiometricUnlockCipher()
                                 if (cipher == null) {
                                     error = "Biometric unlock is no longer available. Use your password."
                                     return@OutlinedButton
@@ -186,11 +214,14 @@ class AutofillAuthActivity : FragmentActivity() {
                                     activity = this@AutofillAuthActivity,
                                     cipher = cipher,
                                     onSuccess = { authenticated ->
-                                        val result = container.mainSpace.session
-                                            .unlockWithBiometricCipher(authenticated)
+                                        if (container.mainForAutofill(requireUnlocked = false) !== main) {
+                                            finish()
+                                            return@authenticate
+                                        }
+                                        val result = main.session.unlockWithBiometricCipher(authenticated)
                                         if (result is UnlockResult.Success) {
-                                            container.activateMainAfterUnlock()
-                                            returnResponse()
+                                            busy = true
+                                            scope.launch { returnResponse() }
                                         } else {
                                             error = "Biometric unlock failed. Use your password."
                                         }
@@ -206,33 +237,4 @@ class AutofillAuthActivity : FragmentActivity() {
         }
     }
 
-    /** Same signing-bound association check as the service; no approval, no dataset. */
-    private fun approvedWebsites(packageName: String): List<String> {
-        if (packageName.isBlank()) return emptyList()
-        val fingerprint = AppSigningIdentity.fingerprint(packageName, packageManager)
-            ?: return emptyList()
-        val json = (application as LockerApp).container.preferences.settings.value
-            .autofillAssociationsJson
-        return AutofillAssociations.parse(json)
-            .filter {
-                it.packageName.equals(packageName, ignoreCase = true) &&
-                    it.signingSha256.equals(fingerprint, ignoreCase = true)
-            }
-            .map { it.website }
-    }
-
-    private fun readId(key: String): AutofillId? =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            intent.getParcelableExtra(key, AutofillId::class.java)
-        } else {
-            @Suppress("DEPRECATION")
-            intent.getParcelableExtra(key)
-        }
-
-    companion object {
-        const val EXTRA_USERNAME_ID = "app.locker.vault.autofill.username_id"
-        const val EXTRA_PASSWORD_ID = "app.locker.vault.autofill.password_id"
-        const val EXTRA_PACKAGE_NAME = "app.locker.vault.autofill.package_name"
-        const val EXTRA_WEB_DOMAIN = "app.locker.vault.autofill.web_domain"
-    }
 }

@@ -14,6 +14,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
@@ -109,6 +110,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
@@ -116,10 +122,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import app.locker.vault.core.PrivateExports
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.locker.vault.R
 import app.locker.vault.BiometricAuthActivity
 import app.locker.vault.core.CollectionLocks
 import app.locker.vault.core.Formatting
@@ -814,17 +822,33 @@ private fun GalleryTile(
     onLongClick: () -> Unit
 ) {
     val bitmap = rememberThumbnail(item)
+    val isSelected = selected
+    val clickLabel = stringResource(when {
+        selectionMode && selected -> R.string.gallery_deselect_item
+        selectionMode -> R.string.gallery_select_item
+        locked -> R.string.gallery_unlock_item
+        item.isVideo -> R.string.gallery_open_video
+        else -> R.string.gallery_open_photo
+    })
+    val selectionLabel = stringResource(R.string.gallery_select_item)
     Box(
         Modifier
             .aspectRatio(1f)
             .clip(RoundedCornerShape(9.dp))
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .combinedClickable(
+                onClickLabel = clickLabel, onLongClickLabel = selectionLabel,
+                role = Role.Button, onClick = onClick, onLongClick = onLongClick
+            )
+            .semantics {
+                if (!locked) contentDescription = item.title
+                if (selectionMode) this.selected = isSelected
+            }
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
     ) {
         if (bitmap != null) {
             Image(
                 bitmap = bitmap.asImageBitmap(),
-                contentDescription = item.title,
+                contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
@@ -1016,10 +1040,8 @@ private fun GalleryViewer(
         pendingExportRemove = emptySet()
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
-            runCatching {
-                context.contentResolver.openOutputStream(uri)?.use { output ->
-                    app.repository.exportShareCopy(item, remove, output)
-                }
+            PrivateExports.writeNewDocument(context.contentResolver, uri) { output ->
+                app.repository.exportShareCopy(item, remove, output)
             }
         }
     }
@@ -1432,10 +1454,11 @@ private fun clampOffset(offset: Offset, scale: Float, size: androidx.compose.ui.
 @Composable
 private fun VideoPreviewPage(item: VaultItem, onPlay: () -> Unit) {
     val bitmap = rememberThumbnail(item)
+    val playLabel = stringResource(R.string.gallery_play_video)
     Box(
         Modifier
             .fillMaxSize()
-            .pointerInput(item.id) { detectTapGestures { onPlay() } },
+            .clickable(role = Role.Button, onClickLabel = playLabel, onClick = onPlay),
         contentAlignment = Alignment.Center
     ) {
         if (bitmap != null) {
@@ -1455,7 +1478,7 @@ private fun VideoPreviewPage(item: VaultItem, onPlay: () -> Unit) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     Icons.Rounded.PlayArrow,
-                    contentDescription = "Play video",
+                    contentDescription = playLabel,
                     tint = Color.White,
                     modifier = Modifier.size(38.dp)
                 )

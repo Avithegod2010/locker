@@ -9,6 +9,7 @@ import android.media.AudioManager
 import android.os.ParcelFileDescriptor
 import android.provider.Settings
 import android.view.WindowManager
+import android.view.accessibility.AccessibilityManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -21,6 +22,7 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -94,6 +96,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -102,10 +105,15 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import app.locker.vault.core.PrivateExports
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -124,6 +132,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.ui.compose.ContentFrame
 import androidx.media3.ui.compose.SURFACE_TYPE_SURFACE_VIEW
+import app.locker.vault.R
 import app.locker.vault.core.CollectionLocks
 import app.locker.vault.core.MediaKind
 import app.locker.vault.core.MetadataField
@@ -262,6 +271,25 @@ fun VideoPlayerScreen(
     var speed by remember(activeId) { mutableFloatStateOf(app.playback.speed(activeId)) }
     var tracks by remember { mutableStateOf<Tracks?>(null) }
     var controlsVisible by remember { mutableStateOf(true) }
+    val accessibility = remember(context) {
+        context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
+    }
+    var touchExploration by remember(accessibility) {
+        mutableStateOf(accessibility?.isTouchExplorationEnabled == true)
+    }
+    var controlsHaveFocus by remember { mutableStateOf(false) }
+    DisposableEffect(accessibility) {
+        val listener = AccessibilityManager.TouchExplorationStateChangeListener { enabled ->
+            touchExploration = enabled
+            if (enabled) controlsVisible = true
+        }
+        accessibility?.addTouchExplorationStateChangeListener(listener)
+        onDispose { accessibility?.removeTouchExplorationStateChangeListener(listener) }
+    }
+    val toggleControlsLabel = stringResource(R.string.player_toggle_controls)
+    val brightnessLabel = stringResource(R.string.player_brightness)
+    val volumeLabel = stringResource(R.string.player_volume)
+    val seekLabel = stringResource(R.string.player_seek)
     var controlsLocked by rememberSaveable { mutableStateOf(false) }
     var scaleMode by rememberSaveable { mutableIntStateOf(0) }
     var showMenu by remember { mutableStateOf(false) }
@@ -319,11 +347,9 @@ fun VideoPlayerScreen(
         val remove = pendingExportRemove
         pendingExportRemove = emptySet()
         scope.launch {
-            val ok = runCatching {
-                context.contentResolver.openOutputStream(uri)?.use { output ->
-                    app.repository.exportShareCopy(target, remove, output)
-                } ?: false
-            }.getOrDefault(false)
+            val ok = PrivateExports.writeNewDocument(context.contentResolver, uri) { output ->
+                app.repository.exportShareCopy(target, remove, output)
+            }
             android.widget.Toast.makeText(
                 context,
                 if (ok) "Decrypted copy exported" else "Could not export file",
@@ -690,9 +716,10 @@ fun VideoPlayerScreen(
     }
 
     // Keep the controls out of the way while the video plays.
-    LaunchedEffect(controlsVisible, isPlaying, showMenu, showTrim, showCompress) {
+    LaunchedEffect(controlsVisible, isPlaying, showMenu, showTrim, showCompress,
+        controlsLocked, touchExploration, controlsHaveFocus) {
         if (controlsVisible && isPlaying && !showMenu &&
-            !showTrim && !showCompress && !controlsLocked
+            !showTrim && !showCompress && !controlsLocked && !touchExploration && !controlsHaveFocus
         ) {
             delay(3_600)
             controlsVisible = false
@@ -1003,6 +1030,12 @@ fun VideoPlayerScreen(
             Box(
                 Modifier
                     .fillMaxSize()
+                    .semantics {
+                        onClick(label = toggleControlsLabel) {
+                            controlsVisible = !controlsVisible
+                            true
+                        }
+                    }
                     .pointerInput(exo) {
                         detectTapGestures(
                             onTap = { controlsVisible = !controlsVisible },
@@ -1049,9 +1082,9 @@ fun VideoPlayerScreen(
                                             DragMode.VERTICAL
                                         }
                                         dragLabel = when (mode) {
-                                            DragMode.HORIZONTAL -> "Seek"
+                                            DragMode.HORIZONTAL -> seekLabel
                                             DragMode.VERTICAL ->
-                                                if (startX < size.width / 2f) "Brightness" else "Volume"
+                                                if (startX < size.width / 2f) brightnessLabel else volumeLabel
                                             DragMode.UNDECIDED -> null
                                         }
                                     }
@@ -1111,7 +1144,7 @@ fun VideoPlayerScreen(
             exit = fadeOut(tween(150)),
             modifier = Modifier.fillMaxSize()
         ) {
-            Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().onFocusChanged { controlsHaveFocus = it.hasFocus }.focusGroup()) {
                 Box(
                     Modifier
                         .fillMaxWidth()
@@ -1426,14 +1459,14 @@ fun VideoPlayerScreen(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (label == "Brightness") {
+                            if (label == brightnessLabel) {
                                 Icon(
                                     Icons.Rounded.BrightnessMedium,
                                     contentDescription = null,
                                     tint = Color.White,
                                     modifier = Modifier.size(18.dp)
                                 )
-                            } else if (label == "Volume") {
+                            } else if (label == volumeLabel) {
                                 Icon(
                                     Icons.Rounded.VolumeUp,
                                     contentDescription = null,
@@ -1530,6 +1563,11 @@ fun VideoPlayerScreen(
                 speed = speed,
                 scaleMode = scaleMode,
                 tracks = tracks,
+                brightness = brightness.takeIf { activity != null },
+                volume = volume.takeIf { audioManager != null },
+                maxVolume = maxVolume,
+                onBrightness = ::setBrightness,
+                onVolume = ::setVolume,
                 onSpeed = { changeSpeed(it) },
                 onScaleMode = { scaleMode = it },
                 onTrack = { type, group, track -> chooseTrack(type, group, track) },
@@ -1735,6 +1773,11 @@ private fun PlayerMenuSheet(
     speed: Float,
     scaleMode: Int,
     tracks: Tracks?,
+    brightness: Float?,
+    volume: Float?,
+    maxVolume: Int,
+    onBrightness: (Float) -> Unit,
+    onVolume: (Float) -> Unit,
     onSpeed: (Float) -> Unit,
     onScaleMode: (Int) -> Unit,
     onTrack: (type: Int, groupIndex: Int, trackIndex: Int?) -> Unit,
@@ -1760,6 +1803,21 @@ private fun PlayerMenuSheet(
         Text("Playback", style = MaterialTheme.typography.titleLarge)
         Spacer(Modifier.height(16.dp))
 
+        if (brightness != null) {
+            val label = stringResource(R.string.player_brightness)
+            SectionLabel(label)
+            Slider(value = brightness, onValueChange = onBrightness,
+                modifier = Modifier.semantics { contentDescription = label })
+            Spacer(Modifier.height(8.dp))
+        }
+        if (volume != null) {
+            val label = stringResource(R.string.player_volume)
+            SectionLabel(label)
+            Slider(value = volume, onValueChange = onVolume, valueRange = 0f..maxVolume.toFloat(),
+                steps = (maxVolume - 1).coerceAtLeast(0),
+                modifier = Modifier.semantics { contentDescription = label })
+            Spacer(Modifier.height(8.dp))
+        }
         SectionLabel("Speed")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).forEach { value ->

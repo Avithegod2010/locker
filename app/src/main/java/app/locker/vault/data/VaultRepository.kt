@@ -57,6 +57,23 @@ class VaultRepository(
         }
     }
 
+    /** Read only the autofill projection; never publish decrypted records to the UI cache. */
+    internal suspend fun autofillSnapshot(
+        canRead: () -> Boolean
+    ): Pair<List<VaultItem>, List<VaultCollection>>? = withContext(Dispatchers.IO) {
+        writeMutex.withLock {
+            if (!canRead()) return@withLock null
+            val key = session.masterKeyOrNull() ?: return@withLock null
+            try {
+                val items = db.readItems().mapNotNull { decodeItem(it, key) }
+                val collections = db.readCollections().mapNotNull { decodeCollection(it, key) }
+                if (canRead()) items to collections else null
+            } finally {
+                Crypto.wipe(key)
+            }
+        }
+    }
+
     suspend fun seedDefaults() {
         val key = session.masterKeyOrNull() ?: return
         try {
@@ -88,7 +105,8 @@ class VaultRepository(
         expiresAt: Long = 0L,
         requireBiometric: Boolean = false,
         createdAt: Long = System.currentTimeMillis(),
-        updatedAt: Long = createdAt
+        updatedAt: Long = createdAt,
+        canCommit: () -> Boolean = { true }
     ): Result<VaultItem> = runCatching {
         withContext(Dispatchers.IO) {
             val key = session.requireMasterKey()
@@ -114,7 +132,7 @@ class VaultRepository(
                     requireBiometric = requireBiometric
                 )
                 writeMutex.withLock {
-                    upsertItemLocked(key, item)
+                    upsertItemLocked(key, item, canCommit)
                     reload(key)
                 }
                 item
@@ -183,7 +201,9 @@ class VaultRepository(
         return migrated
     }
 
-    suspend fun updateItem(item: VaultItem): Result<VaultItem> = runCatching {
+    suspend fun updateItem(item: VaultItem): Result<VaultItem> = updateItemGuarded(item) { true }
+
+    internal suspend fun updateItemGuarded(item: VaultItem, canCommit: () -> Boolean): Result<VaultItem> = runCatching {
         withContext(Dispatchers.IO) {
             val key = session.requireMasterKey()
             try {
@@ -226,7 +246,7 @@ class VaultRepository(
                     } else {
                         withHistory
                     }
-                    upsertItemLocked(key, withVersions)
+                    upsertItemLocked(key, withVersions, canCommit)
                     reload(key)
                     withVersions
                 }
@@ -271,73 +291,74 @@ class VaultRepository(
         skipDuplicates: Boolean = false
     ): Result<VaultItem> = runCatching {
         withContext(Dispatchers.IO) {
-            val key = session.requireMasterKey()
-            try {
-                val info = files.describe(uri)
-                val id = UUID.randomUUID().toString()
-                val imported = files.importFile(
-                    uri = uri,
-                    itemId = id,
-                    mimeType = info.mimeType,
-                    masterKey = key,
-                    generateThumbnail = info.mimeType.startsWith("image/") ||
-                        info.mimeType.startsWith("video/")
-                )
-                val ocrText = appContext.let { context ->
-                    app.locker.vault.core.Ocr.recognize(context, uri, info.mimeType).orEmpty()
-                }
-                val duplicate = _items.value.firstOrNull {
-                    it.deletedAt == null &&
-                        it.id != id && it.contentHash.equals(imported.contentHash, ignoreCase = true) &&
-                        imported.contentHash.isNotBlank()
-                }
-                if (duplicate != null && skipDuplicates) {
-                    // The encrypted copy is already written; remove it before reporting the skip
-                    // so nothing half-imported is left behind.
-                    files.deleteItemFiles(id)
-                    throw DuplicateMediaException()
-                }
-                val now = System.currentTimeMillis()
-                val item = VaultItem(
-                    id = id,
-                    type = type,
-                    title = title.trim().ifBlank { info.displayName.ifBlank { defaultTitle(type) } },
-                    fileName = info.displayName,
-                    mimeType = info.mimeType,
-                    sizeBytes = imported.sizeBytes,
-                    takenAt = imported.takenAt,
-                    width = imported.width,
-                    height = imported.height,
-                    durationMs = imported.durationMs,
-                    mediaDetails = imported.details,
-                    wrappedFileKey = imported.wrappedFileKey,
-                    hasThumbnail = imported.hasThumbnail,
-                    contentHash = imported.contentHash,
-                    ocrText = ocrText,
-                    favorite = favorite,
-                    tags = buildList {
-                        if (info.displayName.contains("screenshot", ignoreCase = true)) {
-                            add("screenshot")
-                        }
-                        if (duplicate != null) add("duplicate")
-                    },
-                    collectionIds = collectionIds.distinct(),
-                    parentId = parentId,
-                    createdAt = now,
-                    updatedAt = now
-                )
+            // OCR does not touch the vault. Prepare it before taking the write lock.
+            val info = files.describe(uri)
+            val ocrText = app.locker.vault.core.Ocr.recognize(appContext, uri, info.mimeType).orEmpty()
+            writeMutex.withLock {
+                val key = session.requireMasterKey()
                 try {
-                    writeMutex.withLock {
-                        upsertItemLocked(key, item)
-                        reload(key)
+                    val id = UUID.randomUUID().toString()
+                    val imported = files.importFile(
+                        uri = uri,
+                        itemId = id,
+                        mimeType = info.mimeType,
+                        masterKey = key,
+                        generateThumbnail = info.mimeType.startsWith("image/") ||
+                            info.mimeType.startsWith("video/")
+                    )
+                    val duplicate = _items.value.firstOrNull {
+                        it.deletedAt == null &&
+                            it.id != id && it.contentHash.equals(imported.contentHash, ignoreCase = true) &&
+                            imported.contentHash.isNotBlank()
                     }
+                    if (duplicate != null && skipDuplicates) {
+                        // The encrypted copy is already written; remove it before reporting the skip
+                        // so nothing half-imported is left behind.
+                        files.deleteItemFiles(id)
+                        throw DuplicateMediaException()
+                    }
+                    val now = System.currentTimeMillis()
+                    val item = VaultItem(
+                        id = id,
+                        type = type,
+                        title = title.trim().ifBlank { info.displayName.ifBlank { defaultTitle(type) } },
+                        fileName = info.displayName,
+                        mimeType = info.mimeType,
+                        sizeBytes = imported.sizeBytes,
+                        takenAt = imported.takenAt,
+                        width = imported.width,
+                        height = imported.height,
+                        durationMs = imported.durationMs,
+                        mediaDetails = imported.details,
+                        wrappedFileKey = imported.wrappedFileKey,
+                        hasThumbnail = imported.hasThumbnail,
+                        contentHash = imported.contentHash,
+                        ocrText = ocrText,
+                        favorite = favorite,
+                        tags = buildList {
+                            if (info.displayName.contains("screenshot", ignoreCase = true)) {
+                                add("screenshot")
+                            }
+                            if (duplicate != null) add("duplicate")
+                        },
+                        collectionIds = collectionIds.distinct(),
+                        parentId = parentId,
+                        createdAt = now,
+                        updatedAt = now
+                    )
+                    // Hold the same lock as restore from the first encrypted write through
+                    // the metadata commit. A reload failure must not delete committed media.
+                    try {
+                        upsertItemLocked(key, item)
+                    } catch (t: Throwable) {
+                        files.deleteItemFiles(id)
+                        throw t
+                    }
+                    reload(key)
                     item
-                } catch (t: Throwable) {
-                    files.deleteItemFiles(id)
-                    throw t
+                } finally {
+                    Crypto.wipe(key)
                 }
-            } finally {
-                Crypto.wipe(key)
             }
         }
     }
@@ -348,37 +369,42 @@ class VaultRepository(
      */
     suspend fun duplicateItem(item: VaultItem, title: String): Result<VaultItem> = runCatching {
         withContext(Dispatchers.IO) {
-            val key = session.requireMasterKey()
-            try {
-                val id = UUID.randomUUID().toString()
-                val copied = files.duplicate(key, item, id)
-                val now = System.currentTimeMillis()
-                val copy = item.copy(
-                    id = id,
-                    title = title.trim().ifBlank { "${item.title} (copy)" },
-                    wrappedFileKey = copied.wrappedFileKey,
-                    hasThumbnail = copied.hasThumbnail,
-                    favorite = false,
-                    archivedAt = null,
-                    deletedAt = null,
-                    expiresAt = 0L,
-                    passwordHistory = emptyList(),
-                    history = emptyList(),
-                    createdAt = now,
-                    updatedAt = now
-                )
+            writeMutex.withLock {
+                val key = session.requireMasterKey()
                 try {
-                    writeMutex.withLock {
+                    // Resolve again under the lock: restore or media replacement may have
+                    // changed the source between opening the UI and requesting the copy.
+                    val row = db.readItems().firstOrNull { it.id == item.id }
+                        ?: error("Item no longer exists")
+                    val source = decodeItem(row, key) ?: error("Could not read the original item")
+                    val id = UUID.randomUUID().toString()
+                    val copied = files.duplicate(key, source, id)
+                    val now = System.currentTimeMillis()
+                    val copy = source.copy(
+                        id = id,
+                        title = title.trim().ifBlank { "${source.title} (copy)" },
+                        wrappedFileKey = copied.wrappedFileKey,
+                        hasThumbnail = copied.hasThumbnail,
+                        favorite = false,
+                        archivedAt = null,
+                        deletedAt = null,
+                        expiresAt = 0L,
+                        passwordHistory = emptyList(),
+                        history = emptyList(),
+                        createdAt = now,
+                        updatedAt = now
+                    )
+                    try {
                         upsertItemLocked(key, copy)
-                        reload(key)
+                    } catch (t: Throwable) {
+                        files.deleteItemFiles(id)
+                        throw t
                     }
+                    reload(key)
                     copy
-                } catch (t: Throwable) {
-                    files.deleteItemFiles(id)
-                    throw t
+                } finally {
+                    Crypto.wipe(key)
                 }
-            } finally {
-                Crypto.wipe(key)
             }
         }
     }
@@ -1102,12 +1128,14 @@ class VaultRepository(
         }
     }
 
-    private fun upsertItemLocked(key: ByteArray, item: VaultItem) {
+    private fun upsertItemLocked(key: ByteArray, item: VaultItem, canCommit: () -> Boolean = { true }) {
         val payload = Crypto.encrypt(
             key,
             encodeItem(item),
             itemAad(item.id, item.type)
         )
+        // Check a deferred autofill lease at the commit boundary, after encryption.
+        check(canCommit()) { "Autofill save is no longer allowed" }
         db.upsertItem(
             id = item.id,
             type = item.type.name,
@@ -1153,6 +1181,22 @@ class VaultRepository(
             Crypto.encrypt(key, encodeLegacy(entry), legacyAad(entry.id))
         )
     }
+
+    /** Hold repository writes while its database and encrypted media are snapshotted/swapped. */
+    internal suspend fun <T> withRestoreAccess(block: suspend () -> T): T =
+        writeMutex.withLock { block() }
+
+    /** Only called inside [withRestoreAccess]. */
+    internal fun refreshAfterRestoreLocked() {
+        val key = session.masterKeyOrNull() ?: return
+        try {
+            reload(key)
+        } finally {
+            Crypto.wipe(key)
+        }
+    }
+
+    internal fun decodeRestoreItem(row: ItemRow, key: ByteArray): VaultItem? = decodeItem(row, key)
 
     private fun decodeItem(row: ItemRow, key: ByteArray): VaultItem? {
         return try {

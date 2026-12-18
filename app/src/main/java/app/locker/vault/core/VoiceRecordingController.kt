@@ -56,7 +56,9 @@ data class RecordingState(
  * Owns the microphone for the whole app. The UI only renders [state] and sends commands, so a
  * screen rotation or navigation can never leave a second MediaRecorder running. A foreground
  * service keeps the process alive while the screen is off; locking the vault does not stop a
- * recording that the user explicitly started, but the file is encrypted immediately on save.
+ * recording that the user explicitly started. An unsaved draft remains plaintext in app-private
+ * cache for crash recovery; it is encrypted on save. Startup and recorder entry sweep expired
+ * orphan drafts using the same retention window.
  */
 class VoiceRecordingController(context: Context) {
 
@@ -97,7 +99,8 @@ class VoiceRecordingController(context: Context) {
         if (_state.value.recording) return
         val cutoff = System.currentTimeMillis() - maxAgeMs
         appContext.cacheDir.listFiles { file ->
-            file.isFile && file.name.startsWith("memo_") && file.name.endsWith(".m4a") &&
+            file.isFile && file != pendingFile && file != activeFile &&
+                file.name.startsWith("memo_") && file.name.endsWith(".m4a") &&
                 file.lastModified() < cutoff
         }?.forEach { runCatching { it.delete() } }
     }

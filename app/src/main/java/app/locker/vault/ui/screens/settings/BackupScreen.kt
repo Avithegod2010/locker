@@ -101,6 +101,8 @@ fun BackupScreen(onBack: () -> Unit) {
     var applySecurityPreferences by remember { mutableStateOf(false) }
     var lastSummary by remember { mutableStateOf<BackupSummary?>(null) }
     val settings by app.preferences.settings.collectAsStateWithLifecycle()
+    val activeSpace by app.activeSpace.collectAsStateWithLifecycle()
+    val canRestore = activeSpace.restoreCoordinator.supportsRestore
     var showKeep by remember { mutableStateOf(false) }
     var showVerifyBackup by remember { mutableStateOf(false) }
     var verifyBackupPassword by remember { mutableStateOf("") }
@@ -553,18 +555,24 @@ fun BackupScreen(onBack: () -> Unit) {
                 icon = Icons.Rounded.Restore,
                 tint = BrandViolet,
                 title = "Restore from a .locker file",
-                subtitle = "Preview the archive first, then merge or replace.",
-                onClick = {
-                    error = null
-                    status = null
-                    preview = null
-                    app.session.beginExternalActivity()
-                    openLauncher.launch(arrayOf("*/*"))
-                }
+                subtitle = if (canRestore) {
+                    "Preview the archive first, then merge or replace."
+                } else {
+                    "Restore is unavailable in this vault."
+                },
+                onClick = if (canRestore) {
+                    {
+                        error = null
+                        status = null
+                        preview = null
+                        app.session.beginExternalActivity()
+                        openLauncher.launch(arrayOf("*/*"))
+                    }
+                } else null
             )
         }
 
-        if (preview != null) {
+        if (canRestore && preview != null) {
             Spacer(Modifier.height(14.dp))
             RestorePreviewCard(
                 preview = preview!!,
@@ -672,7 +680,7 @@ fun BackupScreen(onBack: () -> Unit) {
         )
     }
 
-    if (showRestorePassword && restoreUri != null) {
+    if (canRestore && showRestorePassword && restoreUri != null) {
         BackupPasswordDialog(
             title = "Open backup",
             description = "Enter the password used when this .locker file was created.",
@@ -705,7 +713,7 @@ fun BackupScreen(onBack: () -> Unit) {
         )
     }
 
-    if (showRestoreReview && preview != null) {
+    if (canRestore && showRestoreReview && preview != null) {
         RestoreReviewDialog(
             preview = preview!!,
             mode = restoreMode,
@@ -748,6 +756,12 @@ private fun performRestore(
         onError("No backup selected")
         return
     }
+    // Pin the vault that the user confirmed; a later space change must not retarget it.
+    val coordinator = app.restoreCoordinator
+    if (!coordinator.supportsRestore) {
+        onError("Restore is unavailable in this vault")
+        return
+    }
     app.appScope.launch {
         val kind = if (mode == RestoreMode.REPLACE) {
             RestoreKind.SAME_VAULT_REPLACE
@@ -756,7 +770,7 @@ private fun performRestore(
         }
         val passwordCopy = password.toCharArray()
         val result = try {
-            app.restoreCoordinator.restore(
+            coordinator.restore(
                 RestoreRequest(
                     uri, passwordCopy, kind,
                     applyDevicePreferences = applySecurityPreferences

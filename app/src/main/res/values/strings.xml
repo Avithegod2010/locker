@@ -9,4 +9,8 @@
     <string name="alias_calculator">Calculator</string>
     <string name="alias_calendar">Calendar</string>
     <string name="alias_notes">Notes</string>
+    <string name="vault_recovery_checking">Checking vault recovery…</string>
+    <string name="vault_recovery_required_title">Vault recovery required</string>
+    <string name="vault_recovery_required_message">Locker kept your recovery files and stopped before using the vault. Check available storage and retry. Do not clear app data.</string>
+    <string name="vault_recovery_retry">Retry recovery</string>
 </resources>

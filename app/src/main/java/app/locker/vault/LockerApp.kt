@@ -103,6 +103,7 @@ class VaultSpace(
 
     val restoreCoordinator = RestoreCoordinator(
         context = appContext,
+        spaceId = id,
         db = database,
         files = fileStore,
         repository = repository,
@@ -228,24 +229,35 @@ class AppContainer(context: Context) {
         _activeSpace.value.sealCollection(collectionId)
     }
 
+    private val startupRecoveryMutex = Mutex()
+
     init {
         mainSpace.session.onWipeRequired = { wipeVault() }
         // A restore can be interrupted by process death. Finish or reverse it before any
         // screen reads vault data; the main space is the only one that accepts restores.
         appScope.launch(Dispatchers.IO) {
             clearSensitiveCaches()
-            // A quiet main attempt still pending here was interrupted before any space
-            // accepted it. Commit it now so a force-stop cannot bypass erase-after-N;
-            // successful secondary-space use had already cleared the flag.
-            if (preferences.pendingMainAttempt()) {
-                mainSpace.session.registerQuietFailure { preferences.setPendingMainAttempt(false) }
-            }
-            // Hold the restore lock so startup recovery cannot race a restore the user has
-            // already started while this background task was queued.
-            mainSpace.restoreMutex.withLock {
-                runCatching { mainSpace.restoreCoordinator.recoverIfNeeded() }
-            }
+            recoverMainVault()
         }
+    }
+
+    val vaultRecoveryState get() = mainSpace.restoreCoordinator.recoveryState
+
+    fun retryVaultRecovery() {
+        appScope.launch(Dispatchers.IO) { recoverMainVault() }
+    }
+
+    private suspend fun recoverMainVault() = startupRecoveryMutex.withLock {
+        val restored = mainSpace.restoreMutex.withLock {
+            mainSpace.restoreCoordinator.recoverIfNeeded(markReady = false).isSuccess
+        }
+        if (!restored) return@withLock
+        // This can trigger a wipe, which acquires restoreMutex itself. Keep the startup gate
+        // closed, but release restoreMutex before applying the interrupted lockout attempt.
+        if (preferences.pendingMainAttempt()) {
+            mainSpace.session.registerQuietFailure { preferences.setPendingMainAttempt(false) }
+        }
+        mainSpace.restoreCoordinator.markRecoveryReady()
     }
 
     private fun createSpace(
@@ -802,6 +814,7 @@ class LockerApp : Application(), DefaultLifecycleObserver {
         DisguiseManager.ensureApplied(this, container.preferences.settings.value.disguiseMode, container.preferences.settings.value.appIconStyle)
         // Remove any decrypted share/camera leftovers from a previous process.
         container.clearSensitiveCaches()
+        container.voiceRecording.cleanupStaleCaptures()
         container.appScope.launch {
             container.mainSpace.repository.purgeExpiredTrash()
         }

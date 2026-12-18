@@ -62,7 +62,10 @@ class SessionManager(
     private var externalHoldCount = 0
     private var appInBackground = false
     private var failedAttempts = preferences.failedAttempts(failureScope)
-    private var lockEpoch = 0
+    @Volatile private var lockEpoch = 0
+
+    /** A queued autofill write must not survive a lock and a later unlock. */
+    internal fun autofillWriteEpoch(): Int = lockEpoch
 
     /** Serialises the read-modify-write of [failedAttempts] across concurrent guesses. */
     private val attemptLock = Mutex()

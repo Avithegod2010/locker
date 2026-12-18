@@ -62,7 +62,8 @@ object BackupArchive {
         val maxLegacy: Int = 200_000,
         val maxRecords: Int = 1_000_000,
         val maxTotalBytes: Long = 512L * 1024 * 1024 * 1024,
-        val maxSingleFileBytes: Long = 8L * 1024 * 1024 * 1024
+        val maxSingleFileBytes: Long = 8L * 1024 * 1024 * 1024,
+        val maxArchiveBytes: Long = ArchiveSizePolicy.MAX_WIRE_BYTES
     )
 
     data class Header(
@@ -322,11 +323,13 @@ object BackupArchive {
      * files are staged. A header-only check is deliberately not called verification.
      */
     fun verify(input: InputStream, password: CharArray, limits: Limits = Limits()): VerificationReport {
-        val data = DataInputStream(input)
+        val data = DataInputStream(ArchiveSizePolicy.input(input, limits.maxArchiveBytes))
         val header = try {
             readHeader(data, password)
         } catch (e: ArchiveException) {
             return VerificationReport(0, 0, 0, 0, 0, 0, 0, 0, 0L, false, listOf(e.issue))
+        } catch (_: ArchiveSizeExceeded) {
+            return VerificationReport(0, 0, 0, 0, 0, 0, 0, 0, 0L, false, listOf(Issue.LIMIT_EXCEEDED))
         } catch (_: IOException) {
             return VerificationReport(0, 0, 0, 0, 0, 0, 0, 0, 0L, false, listOf(Issue.UNREADABLE_HEADER))
         }
@@ -416,7 +419,8 @@ object BackupArchive {
                                         if (parent.isNotBlank()) referencedParents += parent
                                         if (content.optBoolean("hasThumbnail")) thumbBackedItems += record.id
                                         if (type in FILE_BACKED_TYPES &&
-                                            content.optString("wrappedFileKey").isNotBlank()
+                                            (content.optString("fileKey").isNotBlank() ||
+                                                content.optString("wrappedFileKey").isNotBlank())
                                         ) {
                                             fileBackedItems += record.id
                                         }
@@ -476,6 +480,7 @@ object BackupArchive {
                             checksumOk = Crypto.isEqual(expected, actual)
                             if (!checksumOk) issues += Issue.CHECKSUM_MISMATCH
                             missingEnd = false
+                            if (data.read() != -1) issues += Issue.MALFORMED_RECORD_LENGTH
                             break
                         }
                         else -> {
@@ -487,6 +492,8 @@ object BackupArchive {
                 }
             } catch (e: ArchiveException) {
                 issues += e.issue
+            } catch (_: ArchiveSizeExceeded) {
+                issues += Issue.LIMIT_EXCEEDED
             } catch (_: EOFException) {
                 issues += Issue.UNEXPECTED_END_OF_FILE
             } catch (_: IOException) {

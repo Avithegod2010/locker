@@ -472,6 +472,10 @@ class AppContainer(context: Context) {
                 when (main.session.tryUnlockQuiet(password.copyOf(), countFailure = false)) {
                     QuietUnlockResult.Accepted -> {
                         preferences.setPendingMainAttempt(false)
+                        // The home screen loads the repository through VaultViewModel. An
+                        // autofill unlock happens in a fresh process with no home screen, so
+                        // load the encrypted items before the response factory reads them.
+                        runCatching { main.repository.refresh() }
                         UnlockResult.Success
                     }
                     QuietUnlockResult.Invalidated -> {

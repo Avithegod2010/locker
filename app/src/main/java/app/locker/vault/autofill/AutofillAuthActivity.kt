@@ -20,6 +20,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,6 +37,7 @@ import app.locker.vault.core.AutofillCandidate
 import app.locker.vault.core.CollectionLocks
 import app.locker.vault.core.SessionState
 import app.locker.vault.core.UnlockResult
+import app.locker.vault.ui.LocalAppContainer
 import app.locker.vault.ui.components.BiometricPromptHelper
 import app.locker.vault.ui.components.LockerTextField
 import app.locker.vault.ui.components.PrimaryButton
@@ -68,6 +70,8 @@ class AutofillAuthActivity : FragmentActivity() {
 
         setContent {
             LockerTheme(container.preferences.settings.value) {
+                // SecureWindow and other shared components read LocalAppContainer.
+                CompositionLocalProvider(LocalAppContainer provides container) {
                 SecureWindow()
                 var password by remember { mutableStateOf("") }
                 var error by remember { mutableStateOf<String?>(null) }
@@ -197,6 +201,7 @@ class AutofillAuthActivity : FragmentActivity() {
                             modifier = Modifier.fillMaxWidth()
                         ) { Text("Use biometrics") }
                     }
+                }
                 }
             }
         }

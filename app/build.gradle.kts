@@ -129,6 +129,7 @@ dependencies {
     implementation("androidx.camera:camera-video:1.7.0")
     implementation("androidx.documentfile:documentfile:1.1.0")
     implementation("androidx.biometric:biometric:1.4.0")
+    implementation("androidx.autofill:autofill:1.1.0")
     implementation("androidx.core:core-splashscreen:1.2.0")
     implementation("androidx.exifinterface:exifinterface:1.3.7")
     implementation("org.bouncycastle:bcprov-jdk18on:1.87")

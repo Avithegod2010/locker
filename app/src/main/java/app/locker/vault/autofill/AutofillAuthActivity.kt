@@ -21,6 +21,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -76,6 +77,7 @@ class AutofillAuthActivity : FragmentActivity() {
                 var password by remember { mutableStateOf("") }
                 var error by remember { mutableStateOf<String?>(null) }
                 var busy by remember { mutableStateOf(false) }
+                var biometricPromptShown by remember { mutableStateOf(false) }
                 val scope = rememberCoroutineScope()
 
                 fun returnResponse() {
@@ -119,6 +121,64 @@ class AutofillAuthActivity : FragmentActivity() {
                         )
                     }
                     finish()
+                }
+
+                fun startBiometricUnlock() {
+                    if (busy) return
+                    busy = true
+                    error = null
+                    val cipher = container.mainSpace.session.prepareBiometricUnlockCipher()
+                    if (cipher == null) {
+                        busy = false
+                        error = "Biometric unlock is no longer available. Use your password."
+                        return
+                    }
+                    BiometricPromptHelper.authenticate(
+                        activity = this@AutofillAuthActivity,
+                        cipher = cipher,
+                        onSuccess = { authenticated ->
+                            val result = container.mainSpace.session
+                                .unlockWithBiometricCipher(authenticated)
+                            if (result is UnlockResult.Success) {
+                                container.activateMainAfterUnlock()
+                                scope.launch {
+                                    val refresh = runCatching { container.repository.refresh() }
+                                    val failure = refresh.exceptionOrNull()
+                                    if (failure is kotlinx.coroutines.CancellationException) {
+                                        busy = false
+                                        throw failure
+                                    }
+                                    if (failure != null) {
+                                        busy = false
+                                        error = failure.message
+                                            ?: "Could not load vault items. Try again."
+                                        return@launch
+                                    }
+                                    busy = false
+                                    returnResponse()
+                                }
+                            } else {
+                                busy = false
+                                error = "Biometric unlock failed. Use your password."
+                            }
+                        },
+                        onFailure = { message ->
+                            busy = false
+                            error = message
+                        },
+                        onCancelled = {
+                            busy = false
+                            error = null
+                        }
+                    )
+                }
+
+                LaunchedEffect(canUseBiometric) {
+                    if (canUseBiometric && !biometricPromptShown) {
+                        biometricPromptShown = true
+                        kotlinx.coroutines.delay(650)
+                        startBiometricUnlock()
+                    }
                 }
 
                 Column(
@@ -177,57 +237,7 @@ class AutofillAuthActivity : FragmentActivity() {
                     if (canUseBiometric) {
                         Spacer(Modifier.height(10.dp))
                         OutlinedButton(
-                            onClick = {
-                                if (busy) return@OutlinedButton
-                                busy = true
-                                error = null
-                                val cipher = container.mainSpace.session.prepareBiometricUnlockCipher()
-                                if (cipher == null) {
-                                    busy = false
-                                    error = "Biometric unlock is no longer available. Use your password."
-                                    return@OutlinedButton
-                                }
-                                BiometricPromptHelper.authenticate(
-                                    activity = this@AutofillAuthActivity,
-                                    cipher = cipher,
-                                    onSuccess = { authenticated ->
-                                        val result = container.mainSpace.session
-                                            .unlockWithBiometricCipher(authenticated)
-                                        if (result is UnlockResult.Success) {
-                                            container.activateMainAfterUnlock()
-                                            scope.launch {
-                                                // A fresh-process biometric unlock has no home
-                                                // screen to load the encrypted vault projection.
-                                                val refresh = runCatching { container.repository.refresh() }
-                                                val failure = refresh.exceptionOrNull()
-                                                if (failure is kotlinx.coroutines.CancellationException) {
-                                                    busy = false
-                                                    throw failure
-                                                }
-                                                if (failure != null) {
-                                                    busy = false
-                                                    error = failure.message
-                                                        ?: "Could not load vault items. Try again."
-                                                    return@launch
-                                                }
-                                                busy = false
-                                                returnResponse()
-                                            }
-                                        } else {
-                                            busy = false
-                                            error = "Biometric unlock failed. Use your password."
-                                        }
-                                    },
-                                    onFailure = { message ->
-                                        busy = false
-                                        error = message
-                                    },
-                                    onCancelled = {
-                                        busy = false
-                                        error = null
-                                    }
-                                )
-                            },
+                            onClick = { startBiometricUnlock() },
                             modifier = Modifier.fillMaxWidth()
                         ) { Text("Use biometrics") }
                     }

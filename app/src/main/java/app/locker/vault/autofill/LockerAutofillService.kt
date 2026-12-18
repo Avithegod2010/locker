@@ -64,6 +64,7 @@ class LockerAutofillService : AutofillService() {
         }
         val packageName = activeStructure.activityComponent?.packageName
             ?: request.fillContexts.firstOrNull()?.structure?.activityComponent?.packageName.orEmpty()
+        val inlineSpecs = AutofillInlinePresentation.specsFor(request)
         // Never borrow a web origin from a different fill context: a cross-origin frame with
         // no origin of its own must not be treated as the page that happens to carry a domain.
         val domain = findWebDomain(activeStructure)
@@ -71,7 +72,9 @@ class LockerAutofillService : AutofillService() {
             // A locked vault does not silently return "no suggestions". It offers one
             // explicit unlock action; the activity authenticates and builds any dataset
             // only after the real vault key is in memory. Nothing here holds item data.
-            callback.onSuccess(unlockResponse(activeFields, packageName, domain, cancellationSignal))
+            callback.onSuccess(
+                unlockResponse(activeFields, packageName, domain, cancellationSignal, inlineSpecs)
+            )
             return
         }
         val collections = container.repository.collections.value
@@ -100,7 +103,9 @@ class LockerAutofillService : AutofillService() {
                 packageName = packageName,
                 webDomain = domain,
                 approvedWebsites = approvedWebsites(packageName),
-                contextPackage = applicationContext.packageName
+                contextPackage = applicationContext.packageName,
+                inlineSpecs = inlineSpecs,
+                context = applicationContext
             )
         )
         } catch (_: Throwable) {
@@ -265,7 +270,8 @@ class LockerAutofillService : AutofillService() {
         fields: AutofillFields,
         packageName: String,
         domain: String,
-        cancellationSignal: CancellationSignal
+        cancellationSignal: CancellationSignal,
+        inlineSpecs: List<*> = emptyList<Any>()
     ): FillResponse? {
         val ids = listOfNotNull(fields.usernameId, fields.passwordId).toTypedArray()
         if (ids.isEmpty() || cancellationSignal.isCanceled) return null
@@ -277,9 +283,18 @@ class LockerAutofillService : AutofillService() {
         }
         val flags = AutofillAuthIntentFlags.forSdk(Build.VERSION.SDK_INT)
         val sender = PendingIntent.getActivity(applicationContext, 0, intent, flags).intentSender
-        return FillResponse.Builder()
-            .setAuthentication(ids, sender, AutofillResponseFactory.unlockPresentation(applicationContext.packageName))
-            .build()
+        val response = FillResponse.Builder().setAuthentication(
+            ids,
+            sender,
+            AutofillResponseFactory.unlockPresentation(applicationContext.packageName)
+        )
+        AutofillResponseFactory.unlockDataset(
+            AutofillTargets(fields.usernameId, fields.passwordId),
+            applicationContext,
+            sender,
+            inlineSpecs
+        )?.let(response::addDataset)
+        return response.build()
     }
 
     /**

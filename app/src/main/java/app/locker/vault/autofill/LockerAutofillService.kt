@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.os.Build
 import android.os.CancellationSignal
+import android.os.Parcelable
 import android.service.autofill.AutofillService
 import android.service.autofill.FillCallback
 import android.service.autofill.FillRequest
@@ -65,6 +66,7 @@ class LockerAutofillService : AutofillService() {
         val packageName = activeStructure.activityComponent?.packageName
             ?: request.fillContexts.firstOrNull()?.structure?.activityComponent?.packageName.orEmpty()
         val inlineSpecs = AutofillInlinePresentation.specsFor(request)
+        val inlineRequest = AutofillInlinePresentation.inlineRequestFor(request)
         // Never borrow a web origin from a different fill context: a cross-origin frame with
         // no origin of its own must not be treated as the page that happens to carry a domain.
         val domain = findWebDomain(activeStructure)
@@ -73,7 +75,9 @@ class LockerAutofillService : AutofillService() {
             // explicit unlock action; the activity authenticates and builds any dataset
             // only after the real vault key is in memory. Nothing here holds item data.
             callback.onSuccess(
-                unlockResponse(activeFields, packageName, domain, cancellationSignal, inlineSpecs)
+                unlockResponse(
+                    activeFields, packageName, domain, cancellationSignal, inlineSpecs, inlineRequest
+                )
             )
             return
         }
@@ -271,7 +275,8 @@ class LockerAutofillService : AutofillService() {
         packageName: String,
         domain: String,
         cancellationSignal: CancellationSignal,
-        inlineSpecs: List<*> = emptyList<Any>()
+        inlineSpecs: List<*> = emptyList<Any>(),
+        inlineRequest: Parcelable? = null
     ): FillResponse? {
         val ids = listOfNotNull(fields.usernameId, fields.passwordId).toTypedArray()
         if (ids.isEmpty() || cancellationSignal.isCanceled) return null
@@ -280,6 +285,11 @@ class LockerAutofillService : AutofillService() {
             putExtra(AutofillAuthActivity.EXTRA_PASSWORD_ID, fields.passwordId)
             putExtra(AutofillAuthActivity.EXTRA_PACKAGE_NAME, packageName)
             putExtra(AutofillAuthActivity.EXTRA_WEB_DOMAIN, domain)
+        }
+        // Some OEMs do not inject EXTRA_INLINE_SUGGESTIONS_REQUEST into a dataset-auth intent,
+        // so carry the IME's request in our own PendingIntent to guarantee the post-unlock strip.
+        if (inlineRequest != null) {
+            intent.putExtra(AutofillAuthActivity.EXTRA_INLINE_REQUEST, inlineRequest)
         }
         val flags = AutofillAuthIntentFlags.forSdk(Build.VERSION.SDK_INT)
         val sender = PendingIntent.getActivity(applicationContext, 0, intent, flags)

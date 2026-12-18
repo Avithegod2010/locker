@@ -31,13 +31,23 @@ internal object AutofillInlinePresentation {
         return Api30.specsFromFillRequest(request)
     }
 
-    /** The framework injects the keyboard's inline request into the auth activity's intent. */
-    fun specsFromAuthIntent(intent: Intent): List<*> {
+    /** Returns the IME's inline request so the service can pass it to the auth activity. */
+    fun inlineRequestFor(request: FillRequest): Parcelable? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        return Api30.inlineRequest(request)
+    }
+
+    /**
+     * Prefers the extra we put in the auth PendingIntent; the framework's injected extra is a
+     * fallback for OEMs that supply it. No API-30 type appears in this signature.
+     */
+    fun specsFromAuthIntent(
+        intent: Intent,
+        key: String = AutofillManager.EXTRA_INLINE_SUGGESTIONS_REQUEST
+    ): List<*> {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return emptyList<Any>()
         @Suppress("DEPRECATION")
-        val extra = intent.getParcelableExtra<Parcelable>(
-            AutofillManager.EXTRA_INLINE_SUGGESTIONS_REQUEST
-        )
+        val extra = intent.getParcelableExtra<Parcelable>(key)
         return Api30.specsFromExtra(extra)
     }
 
@@ -68,6 +78,8 @@ internal object AutofillInlinePresentation {
 
     @RequiresApi(Build.VERSION_CODES.R)
     private object Api30 {
+        fun inlineRequest(request: FillRequest): Parcelable? = request.inlineSuggestionsRequest
+
         fun specsFromFillRequest(request: FillRequest): List<InlinePresentationSpec> =
             specsFrom(request.inlineSuggestionsRequest)
 

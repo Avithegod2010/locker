@@ -65,9 +65,12 @@ class AutofillAuthActivity : FragmentActivity() {
         )
         val packageName = intent.getStringExtra(EXTRA_PACKAGE_NAME).orEmpty()
         val webDomain = intent.getStringExtra(EXTRA_WEB_DOMAIN).orEmpty()
-        // The framework injects the keyboard's inline request into the auth intent, so the
-        // response returned after unlocking can populate the same suggestion strip.
-        val inlineSpecs = AutofillInlinePresentation.specsFromAuthIntent(intent)
+        // The service carries the keyboard's inline request in our own PendingIntent; the
+        // framework-injected extra is a fallback. Both let the post-unlock response populate
+        // the same suggestion strip.
+        val inlineSpecs = AutofillInlinePresentation.specsFromAuthIntent(
+            intent, EXTRA_INLINE_REQUEST
+        ).ifEmpty { AutofillInlinePresentation.specsFromAuthIntent(intent) }
         val container = (application as LockerApp).container
         val canUseBiometric = container.preferences.settings.value.biometricEnabled &&
             container.mainSpace.session.hasBiometricPayload()
@@ -280,5 +283,6 @@ class AutofillAuthActivity : FragmentActivity() {
         const val EXTRA_PASSWORD_ID = "app.locker.vault.autofill.password_id"
         const val EXTRA_PACKAGE_NAME = "app.locker.vault.autofill.package_name"
         const val EXTRA_WEB_DOMAIN = "app.locker.vault.autofill.web_domain"
+        const val EXTRA_INLINE_REQUEST = "app.locker.vault.autofill.inline_request"
     }
 }

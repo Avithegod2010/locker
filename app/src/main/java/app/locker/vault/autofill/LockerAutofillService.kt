@@ -23,7 +23,7 @@ import app.locker.vault.core.AutofillMatching
 import app.locker.vault.core.AutofillOrigin
 import app.locker.vault.core.AutofillRequestPolicy
 import app.locker.vault.core.CollectionLocks
-import app.locker.vault.data.VaultType
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import java.util.Locale
@@ -36,36 +36,56 @@ class LockerAutofillService : AutofillService() {
         cancellationSignal: CancellationSignal,
         callback: FillCallback
     ) {
-        val response = runCatching {
-            val container = (application as LockerApp).container
-            val main = container.mainForAutofill(requireUnlocked = false) ?: return@runCatching null
-            if (cancellationSignal.isCanceled) return@runCatching null
-
-            // The last context belongs to the current request. Historical contexts are not a
-            // fallback for a missing destination or a field in the current structure.
-            val structure = request.fillContexts.lastOrNull()?.structure ?: return@runCatching null
-            val form = parseFields(structure) ?: return@runCatching null
-            val destination = destination(structure, form.origin) ?: return@runCatching null
-            val targets = targets(form)
-            val approved = container.approvedAutofillWebsites(destination.packageName, destination.signingFingerprint)
-            val needsWebConfirmation = destination.origin.kind == AutofillOrigin.Kind.WEB &&
-                (destination.origin.scheme != "https" || approved.none {
-                    AutofillMatching.normalizeHost(it) == AutofillMatching.normalizeHost(destination.origin.host)
-                })
-            if (container.mainForAutofill() !== main || needsWebConfirmation) {
-                return@runCatching authenticationResponse(targets, destination)
+        val container = (application as LockerApp).container
+        container.appScope.launch {
+            val response = try {
+                fillResponse(request, cancellationSignal)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
             }
+            callback.onSuccess(response.takeUnless { cancellationSignal.isCanceled })
+        }
+    }
 
-            val epoch = main.session.autofillWriteEpoch()
-            val built = AutofillResponseFactory.build(
-                targets, main.autofillCandidates(), destination, approved, applicationContext.packageName
-            )
-            built.takeIf {
-                container.mainForAutofill() === main && main.session.autofillWriteEpoch() == epoch &&
-                    destination.sameSigner(packageManager)
+    private suspend fun fillResponse(
+        request: FillRequest,
+        cancellationSignal: CancellationSignal
+    ): FillResponse? {
+        val container = (application as LockerApp).container
+        val main = container.mainForAutofill(requireUnlocked = false) ?: return null
+        if (cancellationSignal.isCanceled) return null
+
+        // Do not recover missing destination or field attribution from an earlier context.
+        val structure = request.fillContexts.lastOrNull()?.structure ?: return null
+        val form = parseFields(structure) ?: return null
+        val destination = destination(structure, form.origin) ?: return null
+        val targets = targets(form)
+        val approved = container.approvedAutofillWebsites(destination.packageName, destination.signingFingerprint)
+        val needsWebConfirmation = destination.origin.kind == AutofillOrigin.Kind.WEB &&
+            (destination.origin.scheme != "https" || approved.none {
+                AutofillMatching.normalizeHost(it) == AutofillMatching.normalizeHost(destination.origin.host)
+            })
+        if (container.mainForAutofill() !== main || needsWebConfirmation) {
+            return authenticationResponse(targets, destination).takeIf {
+                container.mainForAutofill(requireUnlocked = false) === main && destination.sameSigner(packageManager)
             }
-        }.getOrNull()
-        callback.onSuccess(response.takeUnless { cancellationSignal.isCanceled })
+        }
+
+        val epoch = main.session.autofillWriteEpoch()
+        val restoreGeneration = main.repository.autofillRestoreGeneration() ?: return null
+        val unlockedCollections = main.unlockedCollections.value
+        val stillAllowed = {
+            !cancellationSignal.isCanceled && container.mainForAutofill() === main &&
+                main.session.autofillWriteEpoch() == epoch &&
+                main.repository.isAutofillRestoreGenerationCurrent(restoreGeneration) &&
+                main.unlockedCollections.value == unlockedCollections && destination.sameSigner(packageManager)
+        }
+        val candidates = main.privateAutofillCandidates(unlockedCollections, stillAllowed) ?: return null
+        return AutofillResponseFactory.build(
+            targets, candidates, destination, epoch, restoreGeneration, approved, applicationContext.packageName
+        ).takeIf { stillAllowed() }
     }
 
     override fun onSaveRequest(request: SaveRequest, callback: SaveCallback) {
@@ -75,18 +95,22 @@ class LockerAutofillService : AutofillService() {
             return
         }
         val lease = main.session.autofillWriteEpoch()
+        val restoreGeneration = main.repository.autofillRestoreGeneration() ?: run {
+            callback.onSuccess()
+            return
+        }
+        val unlockedCollections = main.unlockedCollections.value
         val pending = runCatching {
             val structure = request.fillContexts.lastOrNull()?.structure ?: return@runCatching null
             val form = parseFields(structure) ?: return@runCatching null
             val destination = destination(structure, form.origin) ?: return@runCatching null
-            if (!destination.matchesSaveState(request.clientState, targets(form))) return@runCatching null
+            if (!destination.matchesSaveState(request.clientState, targets(form), lease, restoreGeneration)) {
+                return@runCatching null
+            }
+            val username = form.username?.let(::fieldText).orEmpty()
             val password = form.password?.let(::fieldText).orEmpty()
-            if (password.isBlank()) return@runCatching null
-            SaveLogin(
-                destination = destination,
-                username = form.username?.let(::fieldText).orEmpty(),
-                password = password
-            )
+            if (username.isBlank() || password.isBlank()) return@runCatching null
+            SaveLogin(destination, username, password)
         }.getOrNull() ?: run {
             callback.onSuccess()
             return
@@ -98,6 +122,8 @@ class LockerAutofillService : AutofillService() {
                 val stillAllowed = {
                     container.mainForAutofill() === main &&
                         main.session.autofillWriteEpoch() == lease &&
+                        main.repository.isAutofillRestoreGenerationCurrent(restoreGeneration) &&
+                        main.unlockedCollections.value == unlockedCollections &&
                         pending.destination.sameSigner(packageManager)
                 }
                 if (!stillAllowed()) {
@@ -107,41 +133,25 @@ class LockerAutofillService : AutofillService() {
                 val origin = pending.destination.origin
                 val packageName = pending.destination.packageName
                 val site = origin.host.ifBlank { packageName }
-                fun matchingItems() = main.repository.items.value.filter { item ->
-                    item.type == VaultType.SECRET && item.deletedAt == null &&
-                        item.username.equals(pending.username, ignoreCase = true) &&
+                val result = main.repository.saveAutofillLogin(
+                    title = site,
+                    username = pending.username,
+                    password = pending.password,
+                    website = site,
+                    restoreGeneration = restoreGeneration,
+                    canCommit = stillAllowed,
+                    matches = { item ->
                         if (origin.kind == AutofillOrigin.Kind.WEB) {
-                            // A save may update the exact host only, not another site's row.
-                            AutofillMatching.normalizeHost(item.website) == AutofillMatching.normalizeHost(site)
+                            AutofillMatching.sameSaveHost(item.website, site)
                         } else {
                             item.website.equals(packageName, ignoreCase = true)
                         }
-                }
-                fun locked(item: app.locker.vault.data.VaultItem): Boolean =
-                    item.requireBiometric || item.archivedAt != null ||
-                        CollectionLocks.isItemHidden(item, main.repository.collections.value, main.unlockedCollections.value)
-                val matching = matchingItems()
-                val existing = matching.singleOrNull()
-                if (matching.size > 1 || existing?.let(::locked) == true) {
-                    callback.onSuccess()
-                    return@withLock
-                }
-
-                val canCommit = {
-                    stillAllowed() && matchingItems() == matching && existing?.let(::locked) != true
-                }
-                val result = if (existing != null) {
-                    main.repository.updateItemGuarded(existing.copy(password = pending.password), canCommit)
-                } else {
-                    main.repository.createTextItem(
-                        type = VaultType.SECRET,
-                        title = site,
-                        username = pending.username,
-                        password = pending.password,
-                        website = site,
-                        canCommit = canCommit
-                    )
-                }
+                    },
+                    isProtected = { item, collections ->
+                        item.requireBiometric || item.archivedAt != null ||
+                            CollectionLocks.isItemHidden(item, collections, unlockedCollections)
+                    }
+                )
                 if (result.isSuccess || !stillAllowed()) callback.onSuccess()
                 else callback.onFailure("Could not save the login.")
             }
@@ -157,7 +167,8 @@ class LockerAutofillService : AutofillService() {
     private fun destination(structure: AssistStructure, origin: AutofillOrigin): AutofillDestination? {
         val pkg = structure.activityComponent?.packageName?.takeIf { it.isNotBlank() } ?: return null
         if (pkg == applicationContext.packageName) return null
-        return AutofillDestination(pkg, origin, AppSigningIdentity.fingerprint(pkg, packageManager))
+        val fingerprint = AppSigningIdentity.fingerprint(pkg, packageManager) ?: return null
+        return AutofillDestination(pkg, origin, fingerprint)
     }
 
     private fun targets(form: AutofillForm<AssistStructure.ViewNode>) =
@@ -166,7 +177,17 @@ class LockerAutofillService : AutofillService() {
     private fun parseFields(structure: AssistStructure): AutofillForm<AssistStructure.ViewNode>? {
         val fields = mutableListOf<AutofillFieldTarget<AssistStructure.ViewNode>>()
 
-        fun walk(node: AssistStructure.ViewNode, parent: AutofillOrigin, window: Int) {
+        var nodeSequence = 0
+
+        fun walk(
+            node: AssistStructure.ViewNode,
+            parent: AutofillOrigin,
+            window: Int,
+            parentScope: Int?,
+            htmlFormScope: Int?,
+            root: Boolean = false
+        ) {
+            val nodeScope = ++nodeSequence
             val html = node.htmlInfo
             val tag = html?.tag.orEmpty().lowercase(Locale.US)
             val className = node.className.orEmpty()
@@ -177,6 +198,12 @@ class LockerAutofillService : AutofillService() {
                 webBoundary = boundary,
                 webEvidence = html != null
             )
+            val formScope = when {
+                tag == "form" -> nodeScope
+                boundary || origin != parent -> null
+                else -> htmlFormScope
+            }
+            val credentialScope = if (origin.kind == AutofillOrigin.Kind.NATIVE) parentScope else formScope
             if (node.visibility == View.VISIBLE && node.autofillId != null) {
                 val attributes = html?.attributes.orEmpty().mapNotNull { pair ->
                     val key = pair.first ?: return@mapNotNull null
@@ -194,14 +221,16 @@ class LockerAutofillService : AutofillService() {
                     )
                 )
                 if (role == AutofillFieldRole.USERNAME || role == AutofillFieldRole.PASSWORD) {
-                    fields += AutofillFieldTarget(node, role, origin, window, node.isFocused)
+                    fields += AutofillFieldTarget(node, role, origin, window, node.isFocused, credentialScope)
                 }
             }
-            for (index in 0 until node.childCount) walk(node.getChildAt(index), origin, window)
+            for (index in 0 until node.childCount) {
+                walk(node.getChildAt(index), origin, window, nodeScope.takeUnless { root }, formScope)
+            }
         }
 
         for (window in 0 until structure.windowNodeCount) {
-            walk(structure.getWindowNodeAt(window).rootViewNode, AutofillOrigin.NATIVE, window)
+            walk(structure.getWindowNodeAt(window).rootViewNode, AutofillOrigin.NATIVE, window, null, null, root = true)
         }
         return AutofillRequestPolicy.select(fields)
     }
@@ -209,7 +238,7 @@ class LockerAutofillService : AutofillService() {
     /** Each request gets its own immutable, one-shot identity and keeps its own field ids. */
     private fun authenticationResponse(targets: AutofillTargets, destination: AutofillDestination): FillResponse? {
         val ids = listOfNotNull(targets.usernameId, targets.passwordId).toTypedArray()
-        if (ids.isEmpty()) return null
+        if (ids.isEmpty() || ids.toSet().size != ids.size) return null
         val intent = Intent(applicationContext, AutofillAuthActivity::class.java).apply {
             data = Uri.Builder().scheme("locker-autofill").authority("request")
                 .appendPath(UUID.randomUUID().toString()).build()

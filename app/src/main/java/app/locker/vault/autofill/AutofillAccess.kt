@@ -15,6 +15,8 @@ import app.locker.vault.data.VaultCollection
 import app.locker.vault.data.VaultItem
 import app.locker.vault.data.VaultRecoveryState
 import app.locker.vault.data.VaultType
+import kotlinx.coroutines.sync.withLock
+import java.util.UUID
 
 /** Shared by direct fill, deferred save, and the authentication activity. */
 internal fun AppContainer.mainForAutofill(requireUnlocked: Boolean = true): VaultSpace? =
@@ -27,11 +29,11 @@ internal fun AppContainer.mainForAutofill(requireUnlocked: Boolean = true): Vaul
         )
     }
 
-internal fun VaultSpace.autofillCandidates(
-    items: List<VaultItem> = repository.items.value,
-    collections: List<VaultCollection> = repository.collections.value
+private fun autofillCandidates(
+    items: List<VaultItem>,
+    collections: List<VaultCollection>,
+    unlocked: Set<String>
 ): List<AutofillCandidate> {
-    val unlocked = unlockedCollections.value
     return items.filter { it.type == VaultType.SECRET }.map { item ->
         AutofillCandidate(
             id = item.id,
@@ -46,6 +48,17 @@ internal fun VaultSpace.autofillCandidates(
         )
     }
 }
+
+/** Use a fresh, unshared snapshot even if the vault UI has never projected decrypted items. */
+internal suspend fun VaultSpace.privateAutofillCandidates(
+    unlockedCollections: Set<String>,
+    stillAllowed: () -> Boolean
+): List<AutofillCandidate>? =
+    restoreMutex.withLock {
+        if (!stillAllowed()) return@withLock null
+        val snapshot = repository.autofillSnapshot(stillAllowed) ?: return@withLock null
+        if (!stillAllowed()) null else autofillCandidates(snapshot.first, snapshot.second, unlockedCollections)
+    }
 
 internal fun AppContainer.approvedAutofillWebsites(packageName: String, fingerprint: String?): List<String> {
     if (fingerprint.isNullOrBlank()) return emptyList()
@@ -64,7 +77,8 @@ internal data class AutofillDestination(
     val signingFingerprint: String?
 ) {
     fun sameSigner(packageManager: PackageManager): Boolean =
-        signingFingerprint == AppSigningIdentity.fingerprint(packageName, packageManager)
+        !signingFingerprint.isNullOrBlank() &&
+            signingFingerprint == AppSigningIdentity.fingerprint(packageName, packageManager)
 
     fun saveState(targets: AutofillTargets): Bundle = Bundle().apply {
         putString("package", packageName)
@@ -75,14 +89,40 @@ internal data class AutofillDestination(
         putParcelable("password", targets.passwordId)
     }
 
-    fun matchesSaveState(state: Bundle?, targets: AutofillTargets): Boolean =
+    fun saveClientState(targets: AutofillTargets, epoch: Int, restoreGeneration: Long): Bundle? {
+        if (signingFingerprint.isNullOrBlank() || targets.usernameId == null ||
+            targets.passwordId == null || targets.usernameId == targets.passwordId
+        ) return null
+        return saveState(targets).apply {
+            putString("save_process", saveProcess)
+            putInt("save_epoch", epoch)
+            putLong("save_restore_generation", restoreGeneration)
+        }
+    }
+
+    fun matchesSaveState(
+        state: Bundle?,
+        targets: AutofillTargets,
+        epoch: Int,
+        restoreGeneration: Long
+    ): Boolean =
         state != null &&
+            !signingFingerprint.isNullOrBlank() &&
+            targets.usernameId != null && targets.passwordId != null && targets.usernameId != targets.passwordId &&
+            state.getString("save_process") == saveProcess &&
+            state.getInt("save_epoch", -1) == epoch &&
+            state.getLong("save_restore_generation", -1L) == restoreGeneration &&
             packageName == state.getString("package") &&
             origin.host == state.getString("domain") &&
             origin.scheme == state.getString("scheme") &&
             signingFingerprint == state.getString("signer") &&
             targets.usernameId == state.readAutofillId("username") &&
             targets.passwordId == state.readAutofillId("password")
+
+    companion object {
+        // A delayed framework save from a previous app process must not inherit a new lease.
+        private val saveProcess = UUID.randomUUID().toString()
+    }
 }
 
 internal fun Bundle.readAutofillId(key: String): AutofillId? =

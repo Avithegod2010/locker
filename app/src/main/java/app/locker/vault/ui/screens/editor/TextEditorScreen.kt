@@ -110,45 +110,48 @@ fun TextEditorScreen(
         return
     }
 
-    var title by remember(itemId, effectiveType) {
-        mutableStateOf(existing?.title.orEmpty())
+    // Capture the row when these fields are first initialized. A later
+    // projection refresh must not lend a newer version to old text fields.
+    val draftSource = remember(app.repository, itemId, effectiveType) { existing }
+    var title by remember(itemId, effectiveType, draftSource) {
+        mutableStateOf(draftSource?.title.orEmpty())
     }
-    var body by remember(itemId, effectiveType) {
-        mutableStateOf(existing?.body.orEmpty())
+    var body by remember(itemId, effectiveType, draftSource) {
+        mutableStateOf(draftSource?.body.orEmpty())
     }
-    var username by remember(itemId, effectiveType) {
-        mutableStateOf(existing?.username.orEmpty())
+    var username by remember(itemId, effectiveType, draftSource) {
+        mutableStateOf(draftSource?.username.orEmpty())
     }
-    var password by remember(itemId, effectiveType) {
-        mutableStateOf(existing?.password.orEmpty())
+    var password by remember(itemId, effectiveType, draftSource) {
+        mutableStateOf(draftSource?.password.orEmpty())
     }
-    var location by remember(itemId, effectiveType) {
-        mutableStateOf(existing?.location.orEmpty())
+    var location by remember(itemId, effectiveType, draftSource) {
+        mutableStateOf(draftSource?.location.orEmpty())
     }
-    var website by remember(itemId, effectiveType) {
-        mutableStateOf(existing?.website.orEmpty())
+    var website by remember(itemId, effectiveType, draftSource) {
+        mutableStateOf(draftSource?.website.orEmpty())
     }
-    var otpSecret by remember(itemId, effectiveType) {
-        mutableStateOf(existing?.otpSecret.orEmpty())
+    var otpSecret by remember(itemId, effectiveType, draftSource) {
+        mutableStateOf(draftSource?.otpSecret.orEmpty())
     }
-    var tags by remember(itemId, effectiveType) {
-        mutableStateOf(existing?.tags ?: emptyList())
+    var tags by remember(itemId, effectiveType, draftSource) {
+        mutableStateOf(draftSource?.tags ?: emptyList())
     }
     var tagInput by remember { mutableStateOf("") }
-    var customFields by remember(itemId, effectiveType) {
-        mutableStateOf(existing?.fields ?: emptyList())
+    var customFields by remember(itemId, effectiveType, draftSource) {
+        mutableStateOf(draftSource?.fields ?: emptyList())
     }
-    var favorite by rememberSaveable(itemId, effectiveType) {
-        mutableStateOf(existing?.favorite ?: false)
+    var favorite by remember(itemId, effectiveType, draftSource) {
+        mutableStateOf(draftSource?.favorite ?: false)
     }
-    var selectedCollections by remember(itemId, effectiveType) {
-        mutableStateOf(existing?.collectionIds ?: listOfNotNull(initialCollectionId))
+    var selectedCollections by remember(itemId, effectiveType, draftSource) {
+        mutableStateOf(draftSource?.collectionIds ?: listOfNotNull(initialCollectionId))
     }
-    var expiresAt by remember(itemId, effectiveType) {
-        mutableLongStateOf(existing?.expiresAt ?: 0L)
+    var expiresAt by remember(itemId, effectiveType, draftSource) {
+        mutableLongStateOf(draftSource?.expiresAt ?: 0L)
     }
-    var requireBiometric by remember(itemId, effectiveType) {
-        mutableStateOf(existing?.requireBiometric ?: false)
+    var requireBiometric by remember(itemId, effectiveType, draftSource) {
+        mutableStateOf(draftSource?.requireBiometric ?: false)
     }
     val biometricAvailable = remember { app.biometricKeyStore.canAuthenticate() }
     var revealPassword by rememberSaveable(itemId, effectiveType) { mutableStateOf(false) }
@@ -168,7 +171,7 @@ fun TextEditorScreen(
         saving = true
         error = null
         scope.launch {
-            val result = if (existing == null) {
+            val result = if (draftSource == null) {
                 app.repository.createTextItem(
                     type = effectiveType,
                     title = title,
@@ -187,7 +190,7 @@ fun TextEditorScreen(
                 )
             } else {
                 app.repository.updateItem(
-                    existing.copy(
+                    draftSource.copy(
                         title = title,
                         body = body,
                         username = username,
@@ -201,7 +204,8 @@ fun TextEditorScreen(
                         collectionIds = selectedCollections.toList(),
                         expiresAt = expiresAt,
                         requireBiometric = requireBiometric
-                    )
+                    ),
+                    original = draftSource
                 )
             }
             saving = false

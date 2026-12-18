@@ -1,0 +1,6 @@
+# Locker restore recovery
+
+- If Locker says that a restore finished but temporary files remain, keep using the restored vault. Reopen Locker after checking free space; it retries cleanup without rerunning the restore. Keep the original backup until you have verified the restored vault.
+- If Locker instead blocks startup for recovery, keep the app installed, retain your independent backup, and use **Retry recovery** after checking free space. If it still stops, contact support with the Locker version and the on-screen message only, not passwords, recovery codes, or vault files.
+- Older versions did not record the owner of every interrupted restore. Locker will not guess which vault owns those recovery files; this branch does not migrate ambiguous in-flight restores. Do not clear app data, uninstall, manually delete recovery files, or install an older build to get past a recovery warning. Older builds may not recognize newer restore staging.
+- Before release, verify with a disposable vault: interrupt a pre-commit restore versus a committed restore, retry cleanup, and ensure only the latter remains usable on startup despite failed temporary-file cleanup. Verify both fresh recovery-code setup and same-vault Replace. Use a separate app/device profile for any downgrade compatibility checks; never test them on a real vault.

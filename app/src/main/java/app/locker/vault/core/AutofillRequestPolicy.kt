@@ -53,7 +53,8 @@ data class AutofillFieldTarget<T>(
     val role: AutofillFieldRole,
     val origin: AutofillOrigin,
     val window: Int,
-    val focused: Boolean
+    val focused: Boolean,
+    val formScope: Int? = null
 )
 
 data class AutofillForm<T>(
@@ -80,11 +81,17 @@ object AutofillRequestPolicy {
                 else fields.filter { it.role == AutofillFieldRole.USERNAME }.singleOrNull()
             } ?: return null
         if (anchor.origin.kind != AutofillOrigin.Kind.NATIVE && anchor.origin.kind != AutofillOrigin.Kind.WEB) return null
-        val sameForm = fields.filter { it.window == anchor.window && it.origin == anchor.origin }
-        val username = if (anchor.role == AutofillFieldRole.USERNAME) anchor.node
-            else sameForm.filter { it.role == AutofillFieldRole.USERNAME }.singleOrNull()?.node
-        val password = if (anchor.role == AutofillFieldRole.PASSWORD) anchor.node
-            else sameForm.filter { it.role == AutofillFieldRole.PASSWORD }.singleOrNull()?.node
+        // A window and origin are not enough: independent forms can share both.
+        val sameForm = anchor.formScope?.let { scope ->
+            fields.filter { it.window == anchor.window && it.origin == anchor.origin && it.formScope == scope }
+        }.orEmpty()
+        val usernames = sameForm.filter { it.role == AutofillFieldRole.USERNAME }
+        val passwords = sameForm.filter { it.role == AutofillFieldRole.PASSWORD }
+        if (usernames.size > 1 || passwords.size > 1) return null
+        val username = if (anchor.role == AutofillFieldRole.USERNAME) anchor.node else usernames.singleOrNull()?.node
+        val password = if (anchor.role == AutofillFieldRole.PASSWORD) anchor.node else passwords.singleOrNull()?.node
+        // Without a recognized focus, don't guess among unrelated partial forms.
+        if (!anchor.focused && fields.size > 1 && (username == null || password == null)) return null
         return AutofillForm(username, password, anchor.origin)
     }
 }

@@ -23,10 +23,13 @@ object AutofillResponseFactory {
         targets: AutofillTargets,
         candidates: List<AutofillCandidate>,
         destination: AutofillDestination,
+        epoch: Int,
+        restoreGeneration: Long,
         approvedWebsites: List<String> = emptyList(),
         contextPackage: String = "app.locker.vault"
     ): FillResponse? {
         if (targets.usernameId == null && targets.passwordId == null) return null
+        if (targets.usernameId != null && targets.usernameId == targets.passwordId) return null
         val datasets = AutofillCandidates.eligible(
             candidates, destination.packageName, destination.origin.host, approvedWebsites
         )
@@ -51,9 +54,9 @@ object AutofillResponseFactory {
         if (datasets.isEmpty()) return null
         return FillResponse.Builder().apply {
             datasets.forEach { dataset -> addDataset(dataset) }
-            setClientState(destination.saveState(targets))
-            targets.passwordId?.let { passwordId ->
-                val ids = listOfNotNull(passwordId, targets.usernameId).toTypedArray()
+            destination.saveClientState(targets, epoch, restoreGeneration)?.let { state ->
+                setClientState(state)
+                val ids = listOfNotNull(targets.passwordId, targets.usernameId).toTypedArray()
                 setSaveInfo(SaveInfo.Builder(SaveInfo.SAVE_DATA_TYPE_PASSWORD, ids).build())
             }
         }.build()

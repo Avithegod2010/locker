@@ -449,7 +449,8 @@ class EncryptedFileStore(context: Context, dirName: String = "vault") {
             decryptToOutput(
                 source, discard, fileKey, item.id, if (thumbnail) KIND_THUMB else KIND_FILE,
                 Long.MAX_VALUE, if (thumbnail) -1L else item.sizeBytes,
-                if (thumbnail) null else item.contentHash.takeIf { it.isNotBlank() }
+                if (thumbnail) null else item.contentHash.takeIf { it.isNotBlank() },
+                requireNonEmpty = thumbnail
             )
         } finally {
             Crypto.wipe(fileKey)
@@ -591,7 +592,8 @@ class EncryptedFileStore(context: Context, dirName: String = "vault") {
         kind: Int,
         maxBytes: Long,
         expectedSize: Long,
-        expectedHash: String?
+        expectedHash: String?,
+        requireNonEmpty: Boolean = false
     ): Boolean {
         var totalBytes = 0L
         val digest = expectedHash?.let { MessageDigest.getInstance("SHA-256") }
@@ -627,7 +629,7 @@ class EncryptedFileStore(context: Context, dirName: String = "vault") {
                     index++
                 }
             }
-            if (expectedSize >= 0 && totalBytes != expectedSize) return false
+            if (!isDecryptedSizeValid(totalBytes, expectedSize, requireNonEmpty)) return false
             if (digest != null) {
                 val actual = digest.digest().joinToString("") { "%02x".format(it) }
                 if (!actual.equals(expectedHash, ignoreCase = true)) return false
@@ -953,12 +955,18 @@ class EncryptedFileStore(context: Context, dirName: String = "vault") {
             "pdf" -> "application/pdf"
             "txt", "md" -> "text/plain"
             "mp4", "mkv", "mov" -> "video/$ext"
-            "mp3", "wav", "m4a" -> "audio/$ext"
+            "mp3", "wav" -> "audio/$ext"
+            "m4a" -> "audio/mp4"
             else -> "application/octet-stream"
         }
     }
 
     companion object {
+        // Only authenticated chunks contribute to actualBytes. A valid empty
+        // file body is allowed, but restoration must not accept an empty thumbnail.
+        internal fun isDecryptedSizeValid(actualBytes: Long, expectedSize: Long, requireNonEmpty: Boolean): Boolean =
+            (!requireNonEmpty || actualBytes > 0L) && (expectedSize < 0L || actualBytes == expectedSize)
+
         private val MAGIC = EncryptedFileFormat.MAGIC
         private const val VERSION: Int = EncryptedFileFormat.VERSION
         private const val CHUNK_SIZE = EncryptedFileFormat.CHUNK_SIZE

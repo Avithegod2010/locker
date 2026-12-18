@@ -57,7 +57,8 @@ data class RestoreResult(
     val newRecoveryCode: String? = null,
     val settingsRestored: Boolean = false,
     val biometricReEnrollNeeded: Boolean = false,
-    val devicePreferencesApplied: Boolean = false
+    val devicePreferencesApplied: Boolean = false,
+    val cleanupPending: Boolean = false
 )
 
 /**
@@ -84,6 +85,8 @@ class RestoreCoordinator(
 ) {
     private val _recoveryState = MutableStateFlow(VaultRecoveryState.CHECKING)
     val recoveryState = _recoveryState.asStateFlow()
+    private val _cleanupPending = MutableStateFlow(false)
+    val cleanupPending = _cleanupPending.asStateFlow()
 
     private val appContext = context.applicationContext
     private val resolver = appContext.contentResolver
@@ -115,6 +118,10 @@ class RestoreCoordinator(
                     var prepared = false
                     try {
                         recoverLocked().getOrThrow()
+                        check(!_cleanupPending.value) {
+                            "A previous restore finished, but its temporary files still need cleanup. " +
+                                "Free storage if needed and reopen Locker before starting another restore."
+                        }
                         if (request.kind == RestoreKind.FRESH_INSTALL) {
                             check(!keyMaterialStore.hasVault()) {
                                 "A vault already exists. Use \"Merge into this vault\" or " +
@@ -180,11 +187,18 @@ class RestoreCoordinator(
                             RestoreFailurePolicy.shouldDiscardFreshInstall(t)
                         ) {
                             val recoveryFailure = withContext(NonCancellable) {
-                                runCatching { discardFreshInstall() }.exceptionOrNull()
+                                runCatching {
+                                    // Before a swap, leave the live vault alone, even on fresh
+                                    // install. Only disposable staging was touched by validation.
+                                    val journal = RestoreFileOps.readJournal(journalFile, rollbackCopiesExist = false)
+                                    if (journal?.needsRollback == true) discardFreshInstall() else clearStaging()
+                                }.exceptionOrNull()
                             }
                             if (recoveryFailure != null) {
                                 _recoveryState.value = VaultRecoveryState.REQUIRED
-                                return@withRestoreAccess Result.failure(RestoreRecoveryRequired(recoveryFailure))
+                                return@withRestoreAccess Result.failure(
+                                    restoreFailureWithRecoveryError(t, recoveryFailure)
+                                )
                             }
                         }
                         if (t is CancellationException) throw t
@@ -192,8 +206,9 @@ class RestoreCoordinator(
                         if (prepared && request.kind != RestoreKind.FRESH_INSTALL) {
                             val recoveryFailure = recoverLocked().exceptionOrNull()
                             if (recoveryFailure != null) {
-                                recoveryFailure.addSuppressed(t)
-                                return@withRestoreAccess Result.failure(recoveryFailure)
+                                return@withRestoreAccess Result.failure(
+                                    restoreFailureWithRecoveryError(t, recoveryFailure)
+                                )
                             }
                         }
                         Result.failure(t)
@@ -225,13 +240,30 @@ class RestoreCoordinator(
             val journal = RestoreFileOps.readJournal(journalFile, rollbackCopiesExist)
             when (RestoreRecovery.actionFor(journal)) {
                 RestoreRecoveryAction.CLEAN_STAGING,
-                RestoreRecoveryAction.DELETE_STAGING -> clearStaging()
-                RestoreRecoveryAction.DISCARD_FRESH_INSTALL -> {
-                    if (keyMaterialStore.hasVault()) {
-                        // Fresh install adopts its key only after database and blobs are installed.
+                RestoreRecoveryAction.DELETE_STAGING -> {
+                    if (journal?.phase == RestorePhase.COMMITTED) {
+                        cleanupCommittedStaging()
+                    } else {
                         clearStaging()
+                        _cleanupPending.value = false
+                    }
+                }
+                RestoreRecoveryAction.DISCARD_FRESH_INSTALL -> {
+                    checkNotNull(journal)
+                    if (journal.phase == RestorePhase.STAGED) {
+                        clearStaging()
+                        _cleanupPending.value = false
+                    } else if (keyMaterialStore.hasVault()) {
+                        // Fresh install adopts its key only after both database and encrypted
+                        // media are installed. Never infer that from DB_SWAPPED.
+                        check(journal.phase == RestorePhase.FILES_SWAPPED) {
+                            "Cannot confirm the interrupted fresh restore was installed"
+                        }
+                        writeJournal(journal.operation, RestorePhase.COMMITTED)
+                        cleanupCommittedStaging()
                     } else {
                         discardFreshInstall()
+                        _cleanupPending.value = false
                     }
                 }
                 RestoreRecoveryAction.RESTORE_DB_BACKUP,
@@ -241,7 +273,7 @@ class RestoreCoordinator(
                     repository.refreshAfterRestoreLocked()
                     // Keep the rollback copies until the database and files are in place.
                     writeJournal(journal.operation, RestorePhase.COMMITTED)
-                    clearStaging()
+                    cleanupCommittedStaging()
                 }
             }
             if (markReady) markRecoveryReady()
@@ -309,20 +341,18 @@ class RestoreCoordinator(
     private fun displaced(label: String): File =
         File(staging, "displaced_${label}_${UUID.randomUUID()}")
 
-    private fun clearStaging() {
-        if (!staging.exists()) return
-        // Delete the journal last: a failed cleanup must never leave rollback data with
-        // no trustworthy record of what happened.
-        requireNotNull(staging.listFiles()) { "Cannot inspect restore staging" }
-            .filter { it != journalFile }.forEach { child ->
-                check(child.deleteRecursively()) { "Cannot clear restore staging" }
-            }
-        check(!journalFile.exists() || journalFile.delete()) { "Cannot clear the restore journal" }
-        check(staging.delete()) { "Cannot clear restore staging" }
+    private fun clearStaging() = RestoreFileOps.clearStaging(staging, journalFile)
+
+    private fun cleanupCommittedStaging(): Boolean {
+        val pending = RestoreFileOps.committedCleanupPending { clearStaging() }
+        _cleanupPending.value = pending
+        return pending
     }
 
     private fun prepareStaging() {
-        check(!staging.exists() && staging.mkdirs()) { "Cannot prepare restore staging" }
+        // The directory itself can stay empty; deleting the journal is the last cleanup step.
+        check(staging.isDirectory || staging.mkdirs()) { "Cannot prepare restore staging" }
+        check(staging.list()?.isEmpty() == true) { "Cannot prepare nonempty restore staging" }
         check(stagedFiles.mkdirs() && newFiles.mkdirs()) { "Cannot prepare restore staging" }
     }
 
@@ -341,8 +371,6 @@ class RestoreCoordinator(
         val legacy = mutableListOf<NameRow>()
         var profile: ByteArray? = null
         var settings: JSONObject? = null
-        val fileIds = mutableSetOf<String>()
-        val thumbIds = mutableSetOf<String>()
         return DataInputStream(BufferedInputStream(FileInputStream(source))).use { data ->
             val header = BackupArchive.readHeader(data, password)
             try {
@@ -392,12 +420,10 @@ class RestoreCoordinator(
                             BackupArchive.TYPE_FILE -> {
                                 val target = File(stagedFiles, "${safeId(record.id)}.bin")
                                 FileOutputStream(target).buffered().use { reader.readTo(it) }
-                                fileIds += record.id
                             }
                             BackupArchive.TYPE_THUMB -> {
                                 val target = File(stagedFiles, "${safeId(record.id)}.thumb")
                                 FileOutputStream(target).buffered().use { reader.readTo(it) }
-                                thumbIds += record.id
                             }
                             BackupArchive.TYPE_END -> {
                                 val expected = reader.readBytes(256, trackDigest = false)
@@ -415,8 +441,6 @@ class RestoreCoordinator(
                     legacy = legacy,
                     profile = profile,
                     settings = settings,
-                    fileIds = fileIds,
-                    thumbIds = thumbIds,
                     masterKey = header.masterKey.copyOf()
                 )
             } finally {
@@ -431,8 +455,6 @@ class RestoreCoordinator(
         val legacy: List<NameRow>,
         val profile: ByteArray?,
         val settings: JSONObject?,
-        val fileIds: Set<String>,
-        val thumbIds: Set<String>,
         val masterKey: ByteArray
     )
 
@@ -446,7 +468,7 @@ class RestoreCoordinator(
         }
         check(newPassword.size >= 10) { "Use at least 10 characters for the restored vault password" }
 
-        stageSelectedBlobs(
+        val filesRestored = stageSelectedBlobs(
             selectRestoreItems(emptyList(), extracted.items, merge = false), extracted.masterKey
         )
         advanceJournal(RestorePhase.DB_SWAPPED)
@@ -469,20 +491,21 @@ class RestoreCoordinator(
         check(adopted is app.locker.vault.core.UnlockResult.Success) { "Could not open the restored vault" }
         repository.refreshAfterRestoreLocked()
         advanceJournal(RestorePhase.COMMITTED)
-        clearStaging()
+        val pendingCleanup = cleanupCommittedStaging()
 
-        // Publish the recovery-code screen only after every byte is committed. If anything
-        // above failed, the session stays at SETUP and the restore screen shows the error.
+        // Disk cleanup is not part of publishing the vault. After COMMITTED, enter recovery
+        // setup even if the temporary staging directory needs another cleanup pass.
         val entered = session.enterRestoredVaultRecovery()
         check(entered is app.locker.vault.core.UnlockResult.Success) { "Could not open the restored vault" }
         return RestoreResult(
             itemsRestored = extracted.items.size,
             collectionsRestored = extracted.collections.size,
-            filesRestored = extracted.fileIds.size + extracted.thumbIds.size,
+            filesRestored = filesRestored,
             newRecoveryCode = recoveryCode,
             settingsRestored = restoredSettings.applied,
             biometricReEnrollNeeded = restoredSettings.biometricReEnrollNeeded,
-            devicePreferencesApplied = applyDevicePreferences && restoredSettings.applied
+            devicePreferencesApplied = applyDevicePreferences && restoredSettings.applied,
+            cleanupPending = pendingCleanup
         )
     }
 
@@ -499,7 +522,7 @@ class RestoreCoordinator(
         val selected = selectRestoreItems(
             if (merge) db.readItems() else emptyList(), extracted.items, merge
         )
-        try {
+        val filesRestored = try {
             stageSelectedBlobs(selected, extracted.masterKey)
         } finally {
             Crypto.wipe(extracted.masterKey)
@@ -557,32 +580,33 @@ class RestoreCoordinator(
             preferences, extracted.settings, applyDevicePreferences
         )
         advanceJournal(RestorePhase.COMMITTED)
-        clearStaging()
+        val pendingCleanup = cleanupCommittedStaging()
         return RestoreResult(
             itemsRestored = extracted.items.size,
             collectionsRestored = extracted.collections.size,
-            filesRestored = extracted.fileIds.size + extracted.thumbIds.size,
+            filesRestored = filesRestored,
             settingsRestored = restoredSettings.applied,
             biometricReEnrollNeeded = restoredSettings.biometricReEnrollNeeded,
-            devicePreferencesApplied = applyDevicePreferences && restoredSettings.applied
+            devicePreferencesApplied = applyDevicePreferences && restoredSettings.applied,
+            cleanupPending = pendingCleanup
         )
     }
 
-    private fun stageSelectedBlobs(selected: List<RestoreItemChoice>, masterKey: ByteArray) {
-        for ((row, source) in selected) {
+    private fun stageSelectedBlobs(selected: List<RestoreItemChoice>, masterKey: ByteArray): Int =
+        selected.sumOf { (row, source) ->
             val item = repository.decodeRestoreItem(row, masterKey)
                 ?: error("Could not authenticate an item selected for restore")
-            val live = source == RestoreItemSource.LIVE
-            if (!item.wrappedFileKey.isNullOrBlank()) {
-                val sourceFile = if (live) files.rawFile(row.id) else File(stagedFiles, "${safeId(row.id)}.bin")
-                stageValidatedBlob(sourceFile, File(newFiles, "${safeId(row.id)}.bin"), masterKey, item, false)
-            }
-            if (item.hasThumbnail) {
-                val sourceFile = if (live) files.rawThumbnail(row.id) else File(stagedFiles, "${safeId(row.id)}.thumb")
-                stageValidatedBlob(sourceFile, File(newFiles, "${safeId(row.id)}.thumb"), masterKey, item, true)
+            stageRestoreBlobs(source, !item.wrappedFileKey.isNullOrBlank(), item.hasThumbnail) { thumbnail ->
+                val suffix = if (thumbnail) "thumb" else "bin"
+                val name = "${safeId(row.id)}.$suffix"
+                val sourceFile = when {
+                    source == RestoreItemSource.ARCHIVE -> File(stagedFiles, name)
+                    thumbnail -> files.rawThumbnail(row.id)
+                    else -> files.rawFile(row.id)
+                }
+                stageValidatedBlob(sourceFile, File(newFiles, name), masterKey, item, thumbnail)
             }
         }
-    }
 
     private fun stageValidatedBlob(source: File, target: File, masterKey: ByteArray, item: VaultItem, thumbnail: Boolean) {
         require(source.isFile) { "An item selected for restore is missing required media" }

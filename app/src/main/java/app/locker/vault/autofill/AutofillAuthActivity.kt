@@ -36,9 +36,9 @@ import app.locker.vault.ui.components.LockerTextField
 import app.locker.vault.ui.components.PrimaryButton
 import app.locker.vault.ui.components.SecureWindow
 import app.locker.vault.ui.theme.LockerTheme
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -72,6 +72,12 @@ class AutofillAuthActivity : FragmentActivity() {
             finish()
             return
         }
+        val epoch = main.session.autofillWriteEpoch()
+        val restoreGeneration = main.repository.autofillRestoreGeneration() ?: run {
+            setResult(RESULT_CANCELED)
+            finish()
+            return
+        }
         val wasUnlocked = container.mainForAutofill() === main
         val canUseBiometric = !wasUnlocked && container.preferences.settings.value.biometricEnabled &&
             main.session.hasBiometricPayload()
@@ -86,29 +92,33 @@ class AutofillAuthActivity : FragmentActivity() {
 
                 suspend fun returnResponse() {
                     if (isFinishing || isDestroyed) return
-                    val epoch = main.session.autofillWriteEpoch()
+                    val unlockedCollections = main.unlockedCollections.value
                     val stillAllowed = {
                         container.mainForAutofill() === main &&
                             main.session.autofillWriteEpoch() == epoch &&
+                            main.repository.isAutofillRestoreGenerationCurrent(restoreGeneration) &&
+                            main.unlockedCollections.value == unlockedCollections &&
                             destination.sameSigner(packageManager)
                     }
-                    // Unlocking clears the old projection and does not open Locker's main UI.
-                    // Read the main vault directly without publishing decrypted cache entries.
-                    val snapshot = runCatching {
-                        main.restoreMutex.withLock {
-                            if (!stillAllowed()) null else main.repository.autofillSnapshot(stillAllowed)
-                        }
-                    }.getOrNull()
+                    val candidates = try {
+                        main.privateAutofillCandidates(unlockedCollections, stillAllowed)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
+                    }
                     if (isFinishing || isDestroyed) return
-                    if (snapshot == null || !stillAllowed()) {
+                    if (candidates == null || !stillAllowed()) {
                         setResult(RESULT_CANCELED)
                         finish()
                         return
                     }
                     val response = AutofillResponseFactory.build(
                         targets,
-                        main.autofillCandidates(snapshot.first, snapshot.second),
+                        candidates,
                         destination,
+                        epoch,
+                        restoreGeneration,
                         container.approvedAutofillWebsites(packageName, destination.signingFingerprint),
                         applicationContext.packageName
                     )
@@ -182,10 +192,11 @@ class AutofillAuthActivity : FragmentActivity() {
                             error = null
                             val chars = password.toCharArray()
                             scope.launch {
-                                val result = withContext(Dispatchers.Default) {
-                                    main.session.unlockWithPassword(chars)
+                                val result = try {
+                                    withContext(Dispatchers.Default) { main.session.unlockWithPassword(chars) }
+                                } finally {
+                                    chars.fill('\u0000')
                                 }
-                                chars.fill('\u0000')
                                 password = ""
                                 if (result is UnlockResult.Success) {
                                     returnResponse()

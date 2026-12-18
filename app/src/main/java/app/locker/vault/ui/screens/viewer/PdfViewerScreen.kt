@@ -253,7 +253,9 @@ fun PdfViewerScreen(itemId: String, onBack: () -> Unit) {
                     when {
                         current != null -> {
                             val ratio = current.width.toFloat() / current.height
-                            val width = minOf(maxWidth * (1f + zoomLevel * .5f), 2400.dp * ratio)
+                            val width = PdfViewerBounds.displayWidth(
+                                maxWidth.value, ratio, 1f + zoomLevel * .5f
+                            ).dp
                             Box(
                                 Modifier.fillMaxSize().horizontalScroll(rememberScrollState())
                                     .verticalScroll(rememberScrollState()),

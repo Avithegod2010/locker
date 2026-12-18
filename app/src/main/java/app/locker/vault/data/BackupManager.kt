@@ -61,6 +61,12 @@ data class RestorePreview(
 
 enum class RestoreMode { REPLACE, MERGE }
 
+internal fun requireBackupCollectionCount(count: Int, limits: BackupArchive.Limits) {
+    require(count <= limits.maxCollections) {
+        "This vault has too many collections to back up safely"
+    }
+}
+
 /**
  * Streaming `.locker` backup format.
  *
@@ -109,6 +115,8 @@ class BackupManager(
                 )
                 val items = db.readItems()
                 val collections = db.readCollections()
+                val limits = BackupArchive.Limits()
+                requireBackupCollectionCount(collections.size, limits)
                 val legacy = db.readLegacyContacts()
                 val profile = db.readProfile()
                 val fileEntries = items.mapNotNull { row ->
@@ -141,7 +149,6 @@ class BackupManager(
                     JSONObject().put("payload", Crypto.b64encode(it)).toString().toByteArray(Charsets.UTF_8)
                 }
                 val settingsBytes = SettingsBackup.encodeBytes(preferences.settings.value)
-                val limits = BackupArchive.Limits()
                 // Fail before opening the destination, including record headers/chunk tags.
                 var wireSize = MAGIC.size + 4L + 4L + (4L + salt.size) +
                     (4L + wrappedMaster.size) + (4L + manifestBlob.size) + prefix.size + 8L

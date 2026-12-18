@@ -30,11 +30,63 @@ internal fun selectRestoreItems(
 internal fun selectRestoreProfile(archive: ByteArray?, live: ByteArray?, merge: Boolean): ByteArray? =
     archive ?: if (merge) live else null
 
+/**
+ * Stage required media for the choice; count only verified copies originating in the archive.
+ * A selected live item still needs both of its own media files in the new vault.
+ */
+internal fun stageRestoreBlobs(
+    source: RestoreItemSource,
+    hasBody: Boolean,
+    hasThumbnail: Boolean,
+    stage: (thumbnail: Boolean) -> Unit
+): Int {
+    var installedFromArchive = 0
+    if (hasBody) {
+        stage(false)
+        if (source == RestoreItemSource.ARCHIVE) installedFromArchive++
+    }
+    if (hasThumbnail) {
+        stage(true)
+        if (source == RestoreItemSource.ARCHIVE) installedFromArchive++
+    }
+    return installedFromArchive
+}
+
 /** Recovery files are deliberately retained when an operation cannot prove it is safe. */
 internal class RestoreRecoveryRequired(cause: Throwable? = null) :
     IOException("Vault recovery is still required. Your recovery files were kept. Free storage if needed and retry recovery.", cause)
 
+internal fun restoreFailureWithRecoveryError(primary: Throwable, recovery: Throwable) =
+    RestoreRecoveryRequired(primary).apply { addSuppressed(recovery) }
+
 internal object RestoreFileOps {
+    /** Only for known-settled vault data; an I/O failure here must not trigger rollback. */
+    fun committedCleanupPending(cleanup: () -> Unit): Boolean = try {
+        cleanup()
+        false
+    } catch (e: java.util.concurrent.CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        true
+    }
+
+    /**
+     * Remove the journal last so a failed cleanup can be retried without losing the phase.
+     * Leave the empty staging root; there is no fallible step after journal deletion.
+     */
+    fun clearStaging(
+        staging: File,
+        journal: File,
+        remove: (File) -> Boolean = { it.deleteRecursively() }
+    ) {
+        if (!staging.exists()) return
+        requireNotNull(staging.listFiles()) { "Cannot inspect restore staging" }
+            .filter { it != journal }.forEach { child ->
+                check(remove(child)) { "Cannot clear restore staging" }
+            }
+        check(!journal.exists() || remove(journal)) { "Cannot clear the restore journal" }
+    }
+
     private val operations = setOf("fresh_install", "same_vault_merge", "same_vault_replace")
 
     fun readJournal(file: File, rollbackCopiesExist: Boolean): RestoreJournal? {

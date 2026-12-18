@@ -7,6 +7,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -45,6 +46,62 @@ class RestorePreservationTest {
         verifyPair(old, new, RestoreItemSource.ARCHIVE, liveNewer = false)
         assertEquals(RestoreItemSource.LIVE, selectRestoreItems(listOf(new), listOf(old.copy(updatedAt = 2L)), true).single().source)
         assertEquals(RestoreItemSource.ARCHIVE, selectRestoreItems(listOf(new), listOf(old), merge = false).single().source)
+    }
+
+    @Test
+    fun `summary counts only successfully staged archive media, not retained live files`() {
+        val liveNewer = ItemRow("same-id", "PHOTO", 0L, 3L, null, byteArrayOf(1))
+        val archiveOlder = liveNewer.copy(updatedAt = 1L)
+        val archiveOnly = archiveOlder.copy(id = "different-id")
+        val selected = selectRestoreItems(listOf(liveNewer), listOf(archiveOlder, archiveOnly), merge = true)
+        val staged = mutableListOf<Pair<RestoreItemSource, Boolean>>()
+        val count = selected.sumOf { (_, source) ->
+            stageRestoreBlobs(source, hasBody = true, hasThumbnail = true) { staged += source to it }
+        }
+        assertEquals(2, count)
+        assertEquals(
+            listOf(
+                RestoreItemSource.LIVE to false, RestoreItemSource.LIVE to true,
+                RestoreItemSource.ARCHIVE to false, RestoreItemSource.ARCHIVE to true
+            ),
+            staged
+        )
+        assertEquals(0, stageRestoreBlobs(RestoreItemSource.ARCHIVE, false, false) {
+            error("An item without media should not stage a blob")
+        })
+    }
+
+    @Test
+    fun `cleanup retries a committed stage without treating it as a new restore`() {
+        val stage = temp.newFolder("committed")
+        val unfinished = File(stage, "source.locker").apply { writeText("synthetic staging bytes") }
+        val installed = temp.newFile("installed").apply { writeText("synthetic live bytes") }
+        val journalFile = File(stage, "journal.json")
+        val journal = RestoreJournal.at("same_vault_replace", RestorePhase.COMMITTED, 20L)
+        RestoreFileOps.writeJournal(journalFile, journal)
+
+        val pending = RestoreFileOps.committedCleanupPending {
+            RestoreFileOps.clearStaging(stage, journalFile) { child ->
+                if (child == unfinished) false else child.deleteRecursively()
+            }
+        }
+        assertTrue(pending)
+        assertEquals(journal, RestoreFileOps.readJournal(journalFile, rollbackCopiesExist = false))
+        assertTrue(unfinished.exists())
+        assertEquals("synthetic live bytes", installed.readText())
+
+        assertFalse(RestoreFileOps.committedCleanupPending { RestoreFileOps.clearStaging(stage, journalFile) })
+        assertTrue(stage.listFiles()!!.isEmpty())
+        assertEquals("synthetic live bytes", installed.readText())
+    }
+
+    @Test
+    fun `cleanup failure preserves the original validation error as the cause`() {
+        val validation = IllegalArgumentException("Backup did not pass validation")
+        val cleanup = IOException("Cannot clear temporary files")
+        val reported = restoreFailureWithRecoveryError(validation, cleanup)
+        assertSame(validation, reported.cause)
+        assertSame(cleanup, reported.suppressed.single())
     }
 
     @Test

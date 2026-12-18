@@ -41,6 +41,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -48,15 +49,16 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.documentfile.provider.DocumentFile
+import app.locker.vault.R
 import app.locker.vault.core.Formatting
 import app.locker.vault.core.TrialSafety
 import app.locker.vault.data.BackupItemChange
-import app.locker.vault.data.BackupSummary
 import app.locker.vault.data.RestoreDiff
 import app.locker.vault.data.RestoreKind
 import app.locker.vault.data.RestoreMode
 import app.locker.vault.data.RestorePreview
 import app.locker.vault.data.RestoreRequest
+import app.locker.vault.data.RestoreResult
 import app.locker.vault.ui.LocalAppContainer
 import app.locker.vault.ui.components.LockerTextField
 import app.locker.vault.ui.components.PrimaryButton
@@ -99,7 +101,8 @@ fun BackupScreen(onBack: () -> Unit) {
     var restoreMode by remember { mutableStateOf(RestoreMode.MERGE) }
     var showRestoreReview by remember { mutableStateOf(false) }
     var applySecurityPreferences by remember { mutableStateOf(false) }
-    var lastSummary by remember { mutableStateOf<BackupSummary?>(null) }
+    var lastSummary by remember { mutableStateOf<RestoreResult?>(null) }
+    val restoreCleanupPending by app.restoreCoordinator.cleanupPending.collectAsStateWithLifecycle()
     val settings by app.preferences.settings.collectAsStateWithLifecycle()
     val activeSpace by app.activeSpace.collectAsStateWithLifecycle()
     val canRestore = activeSpace.restoreCoordinator.supportsRestore
@@ -614,6 +617,15 @@ fun BackupScreen(onBack: () -> Unit) {
             }
         }
 
+        if (restoreCleanupPending) {
+            Spacer(Modifier.height(12.dp))
+            Text(
+                stringResource(R.string.restore_cleanup_pending),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
         if (error != null) {
             Spacer(Modifier.height(12.dp))
             Text(
@@ -749,7 +761,7 @@ private fun performRestore(
     mode: RestoreMode,
     applySecurityPreferences: Boolean,
     onProgress: (Float) -> Unit,
-    onDone: (BackupSummary) -> Unit,
+    onDone: (RestoreResult) -> Unit,
     onError: (String) -> Unit
 ) {
     if (uri == null) {
@@ -779,18 +791,7 @@ private fun performRestore(
         } finally {
             passwordCopy.fill('\u0000')
         }
-        result.onSuccess { summary ->
-            onDone(
-                BackupSummary(
-                    itemsRestored = summary.itemsRestored,
-                    collectionsRestored = summary.collectionsRestored,
-                    filesRestored = summary.filesRestored,
-                    replaced = mode == RestoreMode.REPLACE,
-                    biometricReEnrollNeeded = summary.biometricReEnrollNeeded,
-                    devicePreferencesApplied = summary.devicePreferencesApplied
-                )
-            )
-        }.onFailure { onError(it.message ?: "Could not restore backup") }
+        result.onSuccess(onDone).onFailure { onError(it.message ?: "Could not restore backup") }
     }
 }
 

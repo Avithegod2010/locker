@@ -11,6 +11,7 @@
     <string name="alias_notes">Notes</string>
     <string name="vault_recovery_checking">Checking vault recovery…</string>
     <string name="vault_recovery_required_title">Vault recovery required</string>
-    <string name="vault_recovery_required_message">Locker kept your recovery files and stopped before using the vault. Check available storage and retry. Do not clear app data.</string>
+    <string name="vault_recovery_required_message">Locker kept your recovery files and stopped before using the vault. Check available storage and retry. If recovery is still blocked, keep your original backup and contact support. Do not clear app data or install an older version.</string>
     <string name="vault_recovery_retry">Retry recovery</string>
+    <string name="restore_cleanup_pending">Your vault is ready. Locker will retry cleaning up temporary restore files when it next opens. Do not repeat the restore to clear this notice.</string>
 </resources>

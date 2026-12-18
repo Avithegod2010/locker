@@ -3,6 +3,8 @@ package app.locker.vault.data
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
+import android.system.Os
+import android.system.OsConstants
 import app.locker.vault.core.AppPreferences
 import app.locker.vault.core.Crypto
 import app.locker.vault.core.KeyMaterialStore
@@ -13,6 +15,7 @@ import app.locker.vault.core.RestorePhase
 import app.locker.vault.core.RestoreRecovery
 import app.locker.vault.core.RestoreRecoveryAction
 import app.locker.vault.core.SessionManager
+import app.locker.vault.core.UnlockResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -28,6 +31,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStream
+import java.io.RandomAccessFile
 import java.util.UUID
 
 enum class RestoreKind {
@@ -167,14 +171,18 @@ class RestoreCoordinator(
                         writeJournal(operation, RestorePhase.STAGED)
 
                         val extracted = extract(sourceCopy, request.backupPassword, request.kind)
-                        val restored = when (request.kind) {
-                            RestoreKind.FRESH_INSTALL -> restoreFresh(
-                                extracted,
-                                request.newVaultPassword
-                                    ?: error("Choose a password for the restored vault"),
-                                request.applyDevicePreferences
-                            )
-                            else -> restoreSameVault(extracted, request.kind, request.applyDevicePreferences)
+                        val restored = try {
+                            when (request.kind) {
+                                RestoreKind.FRESH_INSTALL -> restoreFresh(
+                                    extracted,
+                                    request.newVaultPassword
+                                        ?: error("Choose a password for the restored vault"),
+                                    request.applyDevicePreferences
+                                )
+                                else -> restoreSameVault(extracted, request.kind, request.applyDevicePreferences)
+                            }
+                        } finally {
+                            Crypto.wipe(extracted.masterKey)
                         }
                         Result.success(restored)
                     } catch (t: Throwable) {
@@ -182,20 +190,13 @@ class RestoreCoordinator(
                         // when no original vault was at risk. A cancelled coroutine is not a restore
                         // failure and must never delete a freshly adopted vault.
                         if (prepared && request.kind == RestoreKind.FRESH_INSTALL &&
-                            !hadVaultAtStart &&
-                            !keyMaterialStore.hasVault() &&
-                            RestoreFailurePolicy.shouldDiscardFreshInstall(t)
+                            !hadVaultAtStart && RestoreFailurePolicy.shouldDiscardFreshInstall(t)
                         ) {
-                            val recoveryFailure = withContext(NonCancellable) {
-                                runCatching {
-                                    // Before a swap, leave the live vault alone, even on fresh
-                                    // install. Only disposable staging was touched by validation.
-                                    val journal = RestoreFileOps.readJournal(journalFile, rollbackCopiesExist = false)
-                                    if (journal?.needsRollback == true) discardFreshInstall() else clearStaging()
-                                }.exceptionOrNull()
-                            }
+                            // Consult the journal even if SharedPreferences now reports a key:
+                            // a failed commit can still make that in-memory answer true. Neither
+                            // the staged source nor installed data is safe to delete in this case.
+                            val recoveryFailure = recoverLocked().exceptionOrNull()
                             if (recoveryFailure != null) {
-                                _recoveryState.value = VaultRecoveryState.REQUIRED
                                 return@withRestoreAccess Result.failure(
                                     restoreFailureWithRecoveryError(t, recoveryFailure)
                                 )
@@ -249,22 +250,22 @@ class RestoreCoordinator(
                     }
                 }
                 RestoreRecoveryAction.DISCARD_FRESH_INSTALL -> {
+                    // Only DB_SWAPPED reaches this action for fresh restore. The attempt
+                    // cannot have reached key storage, but still refuse any existing key.
+                    discardFreshInstall()
+                    _cleanupPending.value = false
+                }
+                RestoreRecoveryAction.VERIFY_FRESH_KEY -> {
                     checkNotNull(journal)
-                    if (journal.phase == RestorePhase.STAGED) {
-                        clearStaging()
-                        _cleanupPending.value = false
-                    } else if (keyMaterialStore.hasVault()) {
-                        // Fresh install adopts its key only after both database and encrypted
-                        // media are installed. Never infer that from DB_SWAPPED.
-                        check(journal.phase == RestorePhase.FILES_SWAPPED) {
-                            "Cannot confirm the interrupted fresh restore was installed"
-                        }
-                        writeJournal(journal.operation, RestorePhase.COMMITTED)
-                        cleanupCommittedStaging()
-                    } else {
-                        discardFreshInstall()
-                        _cleanupPending.value = false
+                    val attempt = checkNotNull(journal.freshKeyAttempt) {
+                        "This interrupted fresh restore has no durable key receipt"
                     }
+                    check(keyMaterialStore.hasConfirmedFreshRestoreKey(attempt)) {
+                        "Could not confirm the restored vault key was saved"
+                    }
+                    validateDb(db.databaseFile())
+                    check(files.vaultDirectory().isDirectory) { "Missing restored media directory" }
+                    finishFreshCommit(journal.phase, attempt)
                 }
                 RestoreRecoveryAction.RESTORE_DB_BACKUP,
                 RestoreRecoveryAction.RESTORE_FILE_BACKUP -> {
@@ -343,10 +344,33 @@ class RestoreCoordinator(
 
     private fun clearStaging() = RestoreFileOps.clearStaging(staging, journalFile)
 
-    private fun cleanupCommittedStaging(): Boolean {
-        val pending = RestoreFileOps.committedCleanupPending { clearStaging() }
+    private fun cleanupCommittedStaging(beforeCleanup: () -> Unit = {}): Boolean {
+        val pending = RestoreFileOps.committedCleanupPending {
+            beforeCleanup()
+            clearStaging()
+        }
         _cleanupPending.value = pending
         return pending
+    }
+
+    private fun finishFreshCommit(phase: RestorePhase, attempt: String): Boolean =
+        cleanupCommittedStaging {
+            if (phase != RestorePhase.COMMITTED) {
+                writeJournal("fresh_install", RestorePhase.COMMITTED, attempt)
+            }
+            // If promotion or its directory sync fails, retain the stage and retry later.
+            // Retrying COMMITTED also syncs it before removing any staged files.
+            syncDirectory(staging)
+        }
+
+    private fun syncDirectory(directory: File) {
+        val fd = Os.open(directory.path, OsConstants.O_RDONLY, 0)
+        try {
+            check(OsConstants.S_ISDIR(Os.fstat(fd).st_mode)) { "Cannot sync restore directory" }
+            Os.fsync(fd)
+        } finally {
+            Os.close(fd)
+        }
     }
 
     private fun prepareStaging() {
@@ -356,8 +380,8 @@ class RestoreCoordinator(
         check(stagedFiles.mkdirs() && newFiles.mkdirs()) { "Cannot prepare restore staging" }
     }
 
-    private fun writeJournal(operation: String, phase: RestorePhase) {
-        RestoreFileOps.writeJournal(journalFile, RestoreJournal.at(operation, phase))
+    private fun writeJournal(operation: String, phase: RestorePhase, freshKeyAttempt: String? = null) {
+        RestoreFileOps.writeJournal(journalFile, RestoreJournal.at(operation, phase, freshKeyAttempt = freshKeyAttempt))
     }
 
     private fun advanceJournal(phase: RestorePhase) {
@@ -485,18 +509,36 @@ class RestoreCoordinator(
             preferences, extracted.settings, applyDevicePreferences
         )
 
-        val recoveryCode = keyMaterialStore.adoptMasterKey(extracted.masterKey, newPassword)
-        newPassword.fill('\u0000')
-        val adopted = session.adoptRestoredVault(extracted.masterKey, recoveryCode)
-        check(adopted is app.locker.vault.core.UnlockResult.Success) { "Could not open the restored vault" }
-        repository.refreshAfterRestoreLocked()
-        advanceJournal(RestorePhase.COMMITTED)
-        val pendingCleanup = cleanupCommittedStaging()
+        // Validate and sync the installed storage before the master key can be saved.
+        db.checkpointForRestore()
+        db.close()
+        val liveDb = db.databaseFile()
+        validateDb(liveDb)
+        RandomAccessFile(liveDb, "rw").use { it.fd.sync() }
+        syncDirectory(checkNotNull(liveDb.parentFile))
+        val liveFiles = files.vaultDirectory()
+        // copyDirectory() syncs each file. The restored encrypted files are flat here.
+        syncDirectory(liveFiles)
+        syncDirectory(checkNotNull(liveFiles.parentFile))
 
-        // Disk cleanup is not part of publishing the vault. After COMMITTED, enter recovery
-        // setup even if the temporary staging directory needs another cleanup pass.
+        val attempt = UUID.randomUUID().toString()
+        writeJournal("fresh_install", RestorePhase.FRESH_KEY_PENDING, attempt)
+        syncDirectory(staging)
+        syncDirectory(checkNotNull(staging.parentFile))
+        val recoveryCode = try {
+            keyMaterialStore.adoptMasterKey(extracted.masterKey, newPassword, attempt)
+        } finally {
+            newPassword.fill('\u0000')
+        }
+
+        // A successful synchronous receipt is the commit boundary. Session takes its
+        // own copy; neither a later journal failure nor a projection reload may roll
+        // back the data or prevent the recovery-code screen from opening.
+        val adopted = session.adoptRestoredVault(extracted.masterKey.copyOf(), recoveryCode)
+        check(adopted is UnlockResult.Success) { "Could not open the restored vault" }
         val entered = session.enterRestoredVaultRecovery()
-        check(entered is app.locker.vault.core.UnlockResult.Success) { "Could not open the restored vault" }
+        check(entered is UnlockResult.Success) { "Could not open the restored vault" }
+        val pendingCleanup = finishFreshCommit(RestorePhase.FRESH_KEY_PENDING, attempt)
         return RestoreResult(
             itemsRestored = extracted.items.size,
             collectionsRestored = extracted.collections.size,
@@ -522,11 +564,7 @@ class RestoreCoordinator(
         val selected = selectRestoreItems(
             if (merge) db.readItems() else emptyList(), extracted.items, merge
         )
-        val filesRestored = try {
-            stageSelectedBlobs(selected, extracted.masterKey)
-        } finally {
-            Crypto.wipe(extracted.masterKey)
-        }
+        val filesRestored = stageSelectedBlobs(selected, extracted.masterKey)
         val profile = selectRestoreProfile(extracted.profile, if (merge) db.readProfile() else null, merge)
         val finalCollections = if (kind == RestoreKind.SAME_VAULT_REPLACE) {
             extracted.collections
@@ -618,8 +656,9 @@ class RestoreCoordinator(
 
     private fun discardFreshInstall() {
         check(!keyMaterialStore.hasVault()) { "Cannot discard an existing vault" }
-        RestoreFileOps.readJournal(journalFile, rollbackCopiesExist = false)?.let {
-            check(it.operation == "fresh_install") { "Cannot discard a same-vault restore" }
+        val journal = checkNotNull(RestoreFileOps.readJournal(journalFile, rollbackCopiesExist = false))
+        check(journal.operation == "fresh_install" && journal.phase == RestorePhase.DB_SWAPPED) {
+            "Cannot discard a restore that may have reached key storage"
         }
         db.clearAll()
         files.wipeAll()

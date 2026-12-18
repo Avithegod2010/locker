@@ -147,6 +147,43 @@ class RestorePreservationTest {
     }
 
     @Test
+    fun `failed commit promotion does not clean the verified archive copy`() {
+        val stage = temp.newFolder("fresh-pending")
+        val source = File(stage, "source.locker").apply { writeText("synthetic encrypted archive bytes") }
+        val journalFile = File(stage, "journal.json")
+        val pending = RestoreJournal.at(
+            "fresh_install", RestorePhase.FRESH_KEY_PENDING,
+            freshKeyAttempt = "a72e7b88-c7fb-4ec6-a556-7317b0b5b337"
+        )
+        RestoreFileOps.writeJournal(journalFile, pending)
+        var cleanupCalled = false
+        fun finish(promote: () -> Unit) = RestoreFileOps.committedCleanupPending {
+            promote()
+            cleanupCalled = true
+            RestoreFileOps.clearStaging(stage, journalFile)
+        }
+        assertTrue(finish { throw IOException("fake journal fsync failure") })
+        assertFalse(cleanupCalled)
+        assertEquals(pending, RestoreFileOps.readJournal(journalFile, rollbackCopiesExist = false))
+        assertTrue(source.isFile)
+        assertFalse(finish { RestoreFileOps.writeJournal(journalFile, pending.copy(phase = RestorePhase.COMMITTED)) })
+        assertTrue(cleanupCalled)
+        assertFalse(source.exists())
+    }
+
+    @Test
+    fun `old fresh marker without receipt is preserved even at committed phase`() {
+        val stage = temp.newFolder("legacy-fresh-committed")
+        val source = File(stage, "source.locker").apply { writeText("synthetic encrypted archive bytes") }
+        val journal = RestoreJournal.at("fresh_install", RestorePhase.COMMITTED)
+        val journalFile = File(stage, "journal.json")
+        RestoreFileOps.writeJournal(journalFile, journal)
+        assertTrue(runCatching { RestoreFileOps.requireSafeLegacyStage(stage) }.exceptionOrNull() is RestoreRecoveryRequired)
+        assertTrue(source.isFile)
+        assertEquals(journal, RestoreFileOps.readJournal(journalFile, rollbackCopiesExist = false))
+    }
+
+    @Test
     fun `failed publish restores displaced live directory and keeps prepared copy for retry`() {
         val live = temp.newFolder("live")
         val candidate = temp.newFolder("candidate")

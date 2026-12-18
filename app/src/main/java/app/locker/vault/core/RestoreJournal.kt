@@ -15,6 +15,7 @@ enum class RestorePhase(val value: String) {
     STAGED("staged"),
     DB_SWAPPED("db_swapped"),
     FILES_SWAPPED("files_swapped"),
+    FRESH_KEY_PENDING("fresh_key_pending"),
     COMMITTED("committed");
 
     companion object {
@@ -26,6 +27,7 @@ enum class RestoreRecoveryAction {
     CLEAN_STAGING,
     DELETE_STAGING,
     DISCARD_FRESH_INSTALL,
+    VERIFY_FRESH_KEY,
     RESTORE_DB_BACKUP,
     RESTORE_FILE_BACKUP
 }
@@ -35,9 +37,12 @@ object RestoreRecovery {
     fun actionFor(journal: RestoreJournal?): RestoreRecoveryAction {
         if (journal == null) return RestoreRecoveryAction.CLEAN_STAGING
         return when {
+            journal.operation == "fresh_install" &&
+                journal.phase in setOf(RestorePhase.FILES_SWAPPED, RestorePhase.FRESH_KEY_PENDING, RestorePhase.COMMITTED) ->
+                RestoreRecoveryAction.VERIFY_FRESH_KEY
+            journal.phase == RestorePhase.STAGED -> RestoreRecoveryAction.DELETE_STAGING
             !journal.needsRecovery -> RestoreRecoveryAction.DELETE_STAGING
             journal.operation == "fresh_install" -> RestoreRecoveryAction.DISCARD_FRESH_INSTALL
-            journal.phase == RestorePhase.STAGED -> RestoreRecoveryAction.DELETE_STAGING
             journal.phase == RestorePhase.DB_SWAPPED -> RestoreRecoveryAction.RESTORE_DB_BACKUP
             journal.phase == RestorePhase.FILES_SWAPPED -> RestoreRecoveryAction.RESTORE_FILE_BACKUP
             else -> RestoreRecoveryAction.DELETE_STAGING
@@ -58,11 +63,14 @@ data class RestoreJournal(
     val version: Int,
     val operation: String,
     val phase: RestorePhase,
-    val createdAt: Long
+    val createdAt: Long,
+    /** Random non-secret receipt ID; never serializes the key, password or recovery code. */
+    val freshKeyAttempt: String? = null
 ) {
     /** True when the original vault has been moved aside and must be restored on failure. */
     val needsRollback: Boolean
-        get() = phase == RestorePhase.DB_SWAPPED || phase == RestorePhase.FILES_SWAPPED
+        get() = phase == RestorePhase.DB_SWAPPED || phase == RestorePhase.FILES_SWAPPED ||
+            phase == RestorePhase.FRESH_KEY_PENDING
 
     /**
      * True when a crash could have left the live vault inconsistent. A staged-only journal is
@@ -75,6 +83,7 @@ data class RestoreJournal(
         .put("operation", operation)
         .put("phase", phase.value)
         .put("createdAt", createdAt)
+        .put("freshKeyAttempt", freshKeyAttempt)
         .toString()
 
     companion object {
@@ -83,16 +92,27 @@ data class RestoreJournal(
         fun create(operation: String, now: Long = System.currentTimeMillis()): RestoreJournal =
             RestoreJournal(VERSION, operation, RestorePhase.STAGED, now)
 
-        fun at(operation: String, phase: RestorePhase, now: Long = System.currentTimeMillis()): RestoreJournal =
-            RestoreJournal(VERSION, operation, phase, now)
+        fun at(
+            operation: String,
+            phase: RestorePhase,
+            now: Long = System.currentTimeMillis(),
+            freshKeyAttempt: String? = null
+        ): RestoreJournal = RestoreJournal(VERSION, operation, phase, now, freshKeyAttempt)
 
         fun fromJson(value: String): RestoreJournal? = try {
             val json = JSONObject(value)
             val version = json.optInt("version", -1)
             val phase = RestorePhase.from(json.optString("phase"))
             val operation = json.optString("operation")
-            if (version != VERSION || phase == null || operation.isBlank()) null
-            else RestoreJournal(version, operation, phase, json.optLong("createdAt", 0L))
+            val attempt = json.optString("freshKeyAttempt").takeIf { it.isNotEmpty() }
+            val validAttempt = when {
+                attempt != null -> FreshRestoreKeyProof.isAttemptId(attempt) &&
+                    operation == "fresh_install" &&
+                    (phase == RestorePhase.FRESH_KEY_PENDING || phase == RestorePhase.COMMITTED)
+                else -> phase != RestorePhase.FRESH_KEY_PENDING
+            }
+            if (version != VERSION || phase == null || operation.isBlank() || !validAttempt) null
+            else RestoreJournal(version, operation, phase, json.optLong("createdAt", 0L), attempt)
         } catch (_: Exception) {
             null
         }

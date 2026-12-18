@@ -35,6 +35,7 @@ class KeyMaterialStore(context: Context, prefsName: String = "locker_key_materia
         Crypto.wipe(recoveryKey, recoverySecret)
 
         prefs.edit()
+            .remove(KEY_FRESH_RESTORE_ATTEMPT)
             .putInt(KEY_KDF_VERSION, Crypto.kdfVersion)
             .putString(KEY_PASSWORD_SALT, Crypto.b64encode(passwordSalt))
             .putString(KEY_WRAPPED_MASTER, Crypto.b64encode(passwordWrapped))
@@ -64,7 +65,8 @@ class KeyMaterialStore(context: Context, prefsName: String = "locker_key_materia
      *
      * Returns the newly generated recovery code, which must be shown and confirmed exactly once.
      */
-    fun adoptMasterKey(masterKey: ByteArray, password: CharArray): String {
+    internal fun adoptMasterKey(masterKey: ByteArray, password: CharArray, attempt: String): String {
+        require(masterKey.size == Crypto.MASTER_KEY_BYTES)
         require(password.size >= 10) { "Use at least 10 characters for your vault password" }
         val passwordSalt = Crypto.randomBytes(Crypto.SALT_BYTES)
         val passwordKey = Crypto.deriveKey(password, passwordSalt)
@@ -78,7 +80,8 @@ class KeyMaterialStore(context: Context, prefsName: String = "locker_key_materia
         Crypto.wipe(recoveryKey, recoverySecret)
 
         try {
-            prefs.edit()
+            val editor = prefs.edit()
+                .putString(KEY_FRESH_RESTORE_ATTEMPT, attempt)
                 .putInt(KEY_KDF_VERSION, Crypto.kdfVersion)
                 .putString(KEY_PASSWORD_SALT, Crypto.b64encode(passwordSalt))
                 .putString(KEY_WRAPPED_MASTER, Crypto.b64encode(passwordWrapped))
@@ -95,12 +98,31 @@ class KeyMaterialStore(context: Context, prefsName: String = "locker_key_materia
                         )
                     )
                 )
-                .commit()
+            freshRestoreKeyProof.persist(attempt) { editor.commit() }
             return recoveryCode
         } finally {
             Crypto.wipe(passwordWrapped, recoveryWrapped)
         }
     }
+
+    internal fun hasConfirmedFreshRestoreKey(attempt: String): Boolean {
+        val encryptionOverhead = Crypto.NONCE_BYTES + Crypto.TAG_BITS / 8
+        fun byteCount(key: String): Int = prefs.getString(key, null)?.let(Crypto::b64decode)?.size ?: 0
+        return freshRestoreKeyProof.accepts(
+            attempt,
+            prefs.getString(KEY_FRESH_RESTORE_ATTEMPT, null),
+            Crypto.paramsFor(prefs.getInt(KEY_KDF_VERSION, -1)) != null &&
+                Crypto.paramsFor(prefs.getInt(KEY_RECOVERY_KDF_VERSION, -1)) != null &&
+                byteCount(KEY_PASSWORD_SALT) == Crypto.SALT_BYTES &&
+                byteCount(KEY_RECOVERY_SALT) == Crypto.SALT_BYTES &&
+                byteCount(KEY_WRAPPED_MASTER) == Crypto.MASTER_KEY_BYTES + encryptionOverhead &&
+                byteCount(KEY_RECOVERY_WRAPPED) == Crypto.MASTER_KEY_BYTES + encryptionOverhead &&
+                byteCount(KEY_RECOVERY_CODE_COPY) > encryptionOverhead
+        )
+    }
+
+    internal fun hasConfirmedFreshRestoreKey(): Boolean =
+        prefs.getString(KEY_FRESH_RESTORE_ATTEMPT, null)?.let(::hasConfirmedFreshRestoreKey) ?: false
 
     /**
      * The recovery code itself is kept encrypted under the vault master key so an unlocked user
@@ -226,6 +248,9 @@ class KeyMaterialStore(context: Context, prefsName: String = "locker_key_materia
     }
 
     private companion object {
+        // SharedPreferences itself is shared across KeyMaterialStore instances in this process.
+        val freshRestoreKeyProof = FreshRestoreKeyProof()
+        const val KEY_FRESH_RESTORE_ATTEMPT = "fresh_restore_attempt"
         const val KEY_KDF_VERSION = "kdf_version"
         const val KEY_PASSWORD_SALT = "password_salt"
         const val KEY_WRAPPED_MASTER = "wrapped_master"

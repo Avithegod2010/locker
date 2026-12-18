@@ -27,23 +27,13 @@ class RestoreRecoveryTest {
     }
 
     @Test
-    fun `interrupted fresh install is discarded back to setup`() {
-        for (phase in listOf(
-            RestorePhase.STAGED,
-            RestorePhase.DB_SWAPPED,
-            RestorePhase.FILES_SWAPPED
-        )) {
-            val journal = RestoreJournal.at("fresh_install", phase)
-            assertEquals(
-                RestoreRecoveryAction.DISCARD_FRESH_INSTALL,
-                RestoreRecovery.actionFor(journal)
-            )
+    fun `interrupted fresh install discards only known pre-key DB writes`() {
+        fun action(phase: RestorePhase) = RestoreRecovery.actionFor(RestoreJournal.at("fresh_install", phase))
+        assertEquals(RestoreRecoveryAction.DELETE_STAGING, action(RestorePhase.STAGED))
+        assertEquals(RestoreRecoveryAction.DISCARD_FRESH_INSTALL, action(RestorePhase.DB_SWAPPED))
+        for (phase in listOf(RestorePhase.FILES_SWAPPED, RestorePhase.FRESH_KEY_PENDING, RestorePhase.COMMITTED)) {
+            assertEquals(RestoreRecoveryAction.VERIFY_FRESH_KEY, action(phase))
         }
-        // A committed fresh install is kept; only its temporary staging is removed.
-        assertEquals(
-            RestoreRecoveryAction.DELETE_STAGING,
-            RestoreRecovery.actionFor(RestoreJournal.at("fresh_install", RestorePhase.COMMITTED))
-        )
     }
 
     @Test

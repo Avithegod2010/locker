@@ -136,9 +136,8 @@ class SessionManager(
     /**
      * Installs the master key and pending recovery code for a vault whose key material was just
      * adopted from a verified backup, without changing the visible session state yet. The
-     * restore flow finishes writing the database and files, marches the journal forward, and
-     * only then calls [enterRestoredVaultRecovery]. Keeping the state at SETUP until the commit
-     * is complete means a failed restore stays on the restore screen and shows its error.
+     * Caller must already have confirmed durable key material and installed data. Journal
+     * promotion and cleanup can be retried separately from entering recovery-code setup.
      */
     fun adoptRestoredVault(masterKey: ByteArray, recoveryCode: String): UnlockResult {
         if (masterKey.size != Crypto.MASTER_KEY_BYTES) {
@@ -149,8 +148,10 @@ class SessionManager(
         this.masterKey?.fill(0)
         this.masterKey = masterKey
         failedAttempts = 0
-        preferences.setFailedAttempts(0, failureScope)
         _pendingRecoveryCode.value = recoveryCode
+        // This counter is secondary to the completed key/data commit. A preference error
+        // must not leave an already-adopted vault stuck at SETUP.
+        runCatching { preferences.setFailedAttempts(0, failureScope) }
         return UnlockResult.Success
     }
 
@@ -182,9 +183,21 @@ class SessionManager(
                 preferences.setFailedAttempts(0, failureScope)
                 return@withContext UnlockResult.LockedDuringUnlock
             }
-            rememberPasswordForBackup(password)
-            completeUnlock(unwrapped, viaRecovery = false)
-            UnlockResult.Success
+            // After a restart, a password unlock can resume the code-saving screen for a
+            // durably restored vault. Never do this from a background/quiet unlock.
+            val restoredCode = runCatching {
+                if (!preferences.settings.value.onboardingComplete && keyMaterialStore.hasConfirmedFreshRestoreKey()) {
+                    keyMaterialStore.recoveryCodeCopy(unwrapped)
+                } else null
+            }.getOrNull()
+            if (restoredCode != null) {
+                val adopted = adoptRestoredVault(unwrapped, restoredCode)
+                if (adopted is UnlockResult.Success) enterRestoredVaultRecovery() else adopted
+            } else {
+                rememberPasswordForBackup(password)
+                completeUnlock(unwrapped, viaRecovery = false)
+                UnlockResult.Success
+            }
         } catch (t: Throwable) {
             UnlockResult.Failure(t.message ?: "Could not unlock")
         } finally {

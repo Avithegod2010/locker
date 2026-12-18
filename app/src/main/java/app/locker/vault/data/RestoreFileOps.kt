@@ -112,7 +112,12 @@ internal object RestoreFileOps {
             it.name.startsWith("backup_") || it.name.startsWith("displaced_") || it.name == "old_files"
         }
         val journal = readJournal(File(directory, "journal.json"), hasRollbackCopies)
-        if (journal?.needsRollback == true) throw RestoreRecoveryRequired()
+        if (journal?.needsRollback == true ||
+            (journal?.operation == "fresh_install" && !journal.needsRecovery)
+        ) {
+            // The old path has neither an owning vault nor a durable fresh-key receipt.
+            throw RestoreRecoveryRequired()
+        }
     }
 
     fun writeJournal(file: File, journal: RestoreJournal) {

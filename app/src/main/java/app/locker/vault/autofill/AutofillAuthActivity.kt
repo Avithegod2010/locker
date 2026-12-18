@@ -168,7 +168,8 @@ class AutofillAuthActivity : FragmentActivity() {
                                     container.activateMainAfterUnlock()
                                     returnResponse()
                                 } else {
-                                    error = "Could not unlock. Check the vault password."
+                                    error = (result as? app.locker.vault.core.UnlockResult.Failure)?.message
+                                        ?: "Could not unlock. Check the vault password."
                                 }
                             }
                         }
@@ -177,8 +178,11 @@ class AutofillAuthActivity : FragmentActivity() {
                         Spacer(Modifier.height(10.dp))
                         OutlinedButton(
                             onClick = {
+                                if (busy) return@OutlinedButton
+                                busy = true
                                 val cipher = container.mainSpace.session.prepareBiometricUnlockCipher()
                                 if (cipher == null) {
+                                    busy = false
                                     error = "Biometric unlock is no longer available. Use your password."
                                     return@OutlinedButton
                                 }
@@ -193,14 +197,30 @@ class AutofillAuthActivity : FragmentActivity() {
                                             scope.launch {
                                                 // A fresh-process biometric unlock has no home
                                                 // screen to load the encrypted vault projection.
-                                                runCatching { container.repository.refresh() }
+                                                val refresh = runCatching { container.repository.refresh() }
+                                                val failure = refresh.exceptionOrNull()
+                                                if (failure is kotlinx.coroutines.CancellationException) {
+                                                    busy = false
+                                                    throw failure
+                                                }
+                                                if (failure != null) {
+                                                    busy = false
+                                                    error = failure.message
+                                                        ?: "Could not load vault items. Try again."
+                                                    return@launch
+                                                }
+                                                busy = false
                                                 returnResponse()
                                             }
                                         } else {
+                                            busy = false
                                             error = "Biometric unlock failed. Use your password."
                                         }
                                     },
-                                    onFailure = { message -> error = message }
+                                    onFailure = { message ->
+                                        busy = false
+                                        error = message
+                                    }
                                 )
                             },
                             modifier = Modifier.fillMaxWidth()

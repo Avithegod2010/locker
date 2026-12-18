@@ -282,10 +282,10 @@ class LockerAutofillService : AutofillService() {
             putExtra(AutofillAuthActivity.EXTRA_WEB_DOMAIN, domain)
         }
         val flags = AutofillAuthIntentFlags.forSdk(Build.VERSION.SDK_INT)
-        val sender = PendingIntent.getActivity(applicationContext, 0, intent, flags).intentSender
+        val sender = PendingIntent.getActivity(applicationContext, 0, intent, flags)
         val response = FillResponse.Builder().setAuthentication(
             ids,
-            sender,
+            sender.intentSender,
             AutofillResponseFactory.unlockPresentation(applicationContext.packageName)
         )
         AutofillResponseFactory.unlockDataset(

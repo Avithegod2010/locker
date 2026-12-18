@@ -98,7 +98,7 @@ object AutofillResponseFactory {
         val ids = listOfNotNull(targets.usernameId, targets.passwordId)
         if (ids.isEmpty()) return null
         val presentation = unlockPresentation(context.packageName)
-        val builder = Dataset.Builder(presentation).setAuthentication(sender)
+        val builder = Dataset.Builder(presentation).setAuthentication(sender.intentSender)
         val inline = if (inlineSpecs.isNotEmpty()) {
             AutofillInlinePresentation.presentation(
                 context,

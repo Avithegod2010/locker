@@ -67,7 +67,7 @@ internal object AutofillInlinePresentation {
         clickIntent: PendingIntent
     ): InlinePresentation? {
         if (UiVersions.INLINE_UI_VERSION_1 !in UiVersions.getVersions(spec.style)) return null
-        val content = InlineSuggestionUi.Content.Builder(clickIntent)
+        val content = InlineSuggestionUi.newContentBuilder(clickIntent)
             .setTitle(title)
             .setSubtitle(subtitle)
             .setContentDescription("$title, $subtitle")

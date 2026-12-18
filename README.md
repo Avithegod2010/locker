@@ -4,16 +4,23 @@
 
 <p><strong>Your offline Android vault for passwords, notes, documents and photos.</strong></p>
 
-<p><strong><a href="https://github.com/Avithegod2010/locker/releases/download/v1.17.0/Locker-1.17.0-release.apk">⬇️ Download APK v1.17.0</a></strong> · <a href="#quick-start">🚀 Quick start</a> · <a href="#whats-new-1-17-0">✨ What's new</a> · <a href="#backups-and-recovery">🗝️ Backups and recovery</a> · <a href="docs/verify-download.md">🔐 Verify your download</a> · <a href="SECURITY.md">🛡️ Security policy</a></p>
+<p><strong><a href="https://github.com/Avithegod2010/locker/releases/download/v1.17.0/Locker-1.17.0-release.apk">Download Locker for Android (v1.17.0)</a></strong> · <a href="docs/verify-download.md">Verify the APK</a> · <a href="#backups-and-recovery">Back up your vault</a></p>
+
+<p><sub>Android 8.0 or newer · On-device encryption · No account required</sub></p>
+
+</div>
+
+<details>
+<summary>Vault illustration and project links</summary>
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="locker-hero.png" />
   <img src="locker-hero.gif" width="820" alt="Locker’s blue keypad shield set into an illustrated vault door" />
 </picture>
 
-<sub>Android 8.0 or newer · On-device encryption · No account required · <a href="https://github.com/Avithegod2010/locker/releases/tag/v1.17.0">Release notes</a></sub>
+[Quick start](#quick-start) · [What’s new](#whats-new-1-17-0) · [Release notes](https://github.com/Avithegod2010/locker/releases/tag/v1.17.0) · [Security policy](SECURITY.md)
 
-</div>
+</details>
 
 <a name="quick-start"></a>
 

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+  <string name="loc_language_title">ভাষা</string>
+  <string name="loc_language_per_app">Android সেটিংসে Locker-এর ভাষা বেছে নিন।</string>
+  <string name="loc_language_system">Locker আপনার ফোনের ভাষা অনুসরণ করে। Android-এর ভাষা সেটিংস খুলুন।</string>
+  <string name="loc_language_unavailable">এই ডিভাইসে ভাষা সেটিংস খোলা যায়নি।</string>
+</resources>

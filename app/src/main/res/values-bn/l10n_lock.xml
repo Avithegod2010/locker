@@ -1,0 +1,28 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+  <string name="loc_lock_locked">ভল্ট লক করা</string>
+  <string name="loc_lock_welcome">আবার স্বাগতম</string>
+  <string name="loc_lock_subtitle">আপনার ব্যক্তিগত ভল্ট আনলক করুন</string>
+  <string name="loc_lock_password_prompt">ভল্টের পাসওয়ার্ড লিখুন</string>
+  <string name="loc_lock_hide_password">পাসওয়ার্ড লুকান</string>
+  <string name="loc_lock_show_password">পাসওয়ার্ড দেখান</string>
+  <string name="loc_lock_unlock_vault">ভল্ট আনলক করুন</string>
+  <string name="loc_lock_biometrics">বায়োমেট্রিক ব্যবহার করুন</string>
+  <string name="loc_lock_recovery_key">রিকভারি কী ব্যবহার করুন</string>
+  <string name="loc_lock_privacy">AES-256-GCM · ডিফল্টে এই ডিভাইসে সংরক্ষিত</string>
+  <string name="loc_lock_recovery_description">ভল্ট তৈরির সময় সংরক্ষিত রিকভারি কী লিখুন।</string>
+  <string name="loc_lock_unlock">আনলক করুন</string>
+  <string name="loc_lock_cancel">বাতিল</string>
+  <string name="loc_lock_incorrect_password">পাসওয়ার্ড ভুল। আবার চেষ্টা করুন।</string>
+  <string name="loc_lock_incorrect_recovery_key">রিকভারি কী এই ভল্টের সঙ্গে মেলে না।</string>
+  <string name="loc_lock_locked_during_unlock">আনলক করার সময় ভল্ট লক হয়ে গেছে। আবার চেষ্টা করুন।</string>
+  <string name="loc_lock_biometric_start_error">বায়োমেট্রিক আনলক শুরু হয়নি। পাসওয়ার্ড ব্যবহার করুন।</string>
+  <string name="loc_lock_recovery_key_mismatch">এই কী এই ভল্টের সঙ্গে মেলে না।</string>
+  <string name="loc_lock_trial">অস্থায়ী ভল্ট · %1$s</string>
+  <string name="loc_lock_auto_immediate">সঙ্গে সঙ্গে নিজে থেকে লক হয়</string>
+  <string name="loc_lock_auto_30_seconds">৩০ সেকেন্ড পর নিজে থেকে লক হয়</string>
+  <string name="loc_lock_auto_1_minute">১ মিনিট পর নিজে থেকে লক হয়</string>
+  <string name="loc_lock_auto_5_minutes">৫ মিনিট পর নিজে থেকে লক হয়</string>
+  <string name="loc_lock_auto_15_minutes">১৫ মিনিট পর নিজে থেকে লক হয়</string>
+  <string name="loc_lock_auto_seconds">%1$d সেকেন্ড পর নিজে থেকে লক হয়</string>
+</resources>

@@ -5,7 +5,12 @@ import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import app.locker.vault.data.BackupArchive
 import app.locker.vault.data.BackupManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -16,31 +21,41 @@ import java.util.Locale
  * uses the vault password the user just typed, so it can be restored with the same password.
  * The password copy is held only until the backup finishes and is wiped afterwards.
  *
- * A snapshot is trusted only after a *full* read-only verification. Retention never deletes a
- * file that was not verified for this vault, so backups belonging to another vault in the same
- * folder are left alone.
+ * Retention only considers fully verified main-vault snapshots whose observed document
+ * identity still matches the receipt in the currently chosen folder.
  */
 class AutoBackupRunner(
     context: Context,
     private val preferences: AppPreferences,
     private val backupManager: BackupManager,
-    private val session: SessionManager
+    private val session: SessionManager,
+    private val allowRetention: Boolean
 ) {
     private val appContext = context.applicationContext
 
-    suspend fun maybeRun() = withContext(Dispatchers.IO) {
+    private companion object {
+        // Vault spaces share backup preferences; don't allow concurrent runners to record
+        // receipts or rotate files against stale settings.
+        val runMutex = Mutex()
+    }
+
+    suspend fun maybeRun() = runMutex.withLock {
+        withContext(Dispatchers.IO) { runSnapshot() }
+    }
+
+    private suspend fun runSnapshot() {
         val settings = preferences.settings.value
-        if (!settings.autoBackupEnabled) return@withContext
-        val treeUri = settings.autoBackupTreeUri.takeIf { it.isNotBlank() } ?: return@withContext
+        if (!settings.autoBackupEnabled) return
+        val treeUri = settings.autoBackupTreeUri.takeIf { it.isNotBlank() } ?: return
         val now = System.currentTimeMillis()
         val interval = 24L * 60L * 60L * 1000L
-        if (now - settings.autoBackupLastAt < interval) return@withContext
-        val password = session.takeUnlockPasswordForBackup() ?: return@withContext
+        if (now - settings.autoBackupLastAt < interval) return
+        val password = session.takeUnlockPasswordForBackup() ?: return
         try {
             val tree = DocumentFile.fromTreeUri(appContext, Uri.parse(treeUri))
             if (tree == null || !tree.canWrite()) {
                 preferences.recordBackupFailure("Backup folder is unavailable")
-                return@withContext
+                return
             }
             val name = "Locker-backup-" +
                 SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date(now)) +
@@ -48,55 +63,104 @@ class AutoBackupRunner(
             val target = tree.createFile("application/octet-stream", name)
             if (target == null) {
                 preferences.recordBackupFailure("Could not create a backup file")
-                return@withContext
+                return
             }
             val verifyPassword = password.copyOf()
-            val created = backupManager.createBackup(target.uri, password)
-            if (created.isFailure) {
-                verifyPassword.fill('\u0000')
-                runCatching { preferences.forgetVerifiedBackup(name) }
-                target.delete()
-                preferences.recordBackupFailure("Backup creation failed")
-                return@withContext
-            }
+            val (report, beforeVerification) = try {
+                val created = backupManager.createBackup(target.uri, password)
+                if (created.isFailure) {
+                    val failure = created.exceptionOrNull()
+                    if (failure is CancellationException) throw failure
+                    target.delete()
+                    preferences.recordBackupFailure("Backup creation failed")
+                    return
+                }
 
-            // Full verification, not just a header inspection. A damaged snapshot is deleted
-            // immediately and the last known-good copy is kept by retention.
-            val report: BackupArchive.VerificationReport? = runCatching {
-                backupManager.verify(target.uri, verifyPassword).getOrThrow()
-            }.getOrNull()
-            verifyPassword.fill('\u0000')
+                // Full verification, not just a header inspection. Missing provider
+                // metadata does not invalidate the backup, only its eligibility for pruning.
+                val before = if (allowRetention) target.retentionDocument() else null
+                val result = try {
+                    backupManager.verify(target.uri, verifyPassword).getOrThrow()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
+                result to before
+            } finally {
+                verifyPassword.fill('\u0000')
+            }
             if (report == null || !report.isHealthy) {
-                runCatching { preferences.forgetVerifiedBackup(name) }
                 target.delete()
                 preferences.recordBackupFailure("Backup failed full verification")
-                return@withContext
+                return
             }
 
             val size = backupManager.sizeOf(target.uri)
                 .takeIf { it > 0 }
                 ?: (report.totalBytes + 64L * 1024 * 1024)
-            preferences.recordVerifiedBackup(name, size, now)
-            preferences.setAutoBackupLastAt(now)
-            prune(tree, preferences.settings.value.autoBackupKeep)
+            if (!isSelectedFolder(treeUri)) return
+            val latest = beforeVerification?.takeIf { target.retentionDocument() == it }
+            val receipt = latest?.receipt(treeUri)
+            currentCoroutineContext().ensureActive()
+            val persisted = preferences.recordVerifiedBackup(treeUri, receipt, size, now)
+            if (persisted && latest != null && receipt != null) prune(tree, treeUri, target, latest)
         } finally {
             password.fill('\u0000')
         }
     }
 
-    /** Deletes only snapshots previously verified for this vault, never unrelated files. */
-    private fun prune(tree: DocumentFile, keep: Int) {
-        val verifiedNames = preferences.settings.value.autoBackupVerifiedNames
-        val files = tree.listFiles()
-            .filter { file ->
-                file.isFile &&
-                    file.name?.startsWith("Locker-backup-") == true &&
-                    file.name in verifiedNames
+    private fun isSelectedFolder(treeUri: String): Boolean = preferences.settings.value.let {
+        it.autoBackupEnabled && it.autoBackupTreeUri == treeUri
+    }
+
+    private fun DocumentFile.retentionDocument(): AutoBackupDocument? = runCatching {
+        if (!isFile) return null
+        AutoBackupDocument(uri.toString(), name.orEmpty(), length(), lastModified())
+    }.getOrNull()
+
+    private suspend fun prune(
+        tree: DocumentFile,
+        treeUri: String,
+        newest: DocumentFile,
+        latest: AutoBackupDocument,
+    ) {
+        if (!isSelectedFolder(treeUri)) return
+        val settings = preferences.settings.value
+        val files = runCatching { tree.listFiles() }.getOrNull() ?: return
+        val listed = files.mapNotNull { file -> file.retentionDocument()?.let { it to file } }
+        val candidates = AutoBackupRetention.candidates(
+            treeUri, latest, settings.autoBackupVerifiedNames, listed.map { it.first }, settings.autoBackupKeep
+        )
+        if (candidates.isEmpty()) return
+        val tracked = listed.groupBy { it.first.uri }.values.mapNotNull { it.singleOrNull() }
+            .filter { (snapshot, _) -> snapshot.receipt(treeUri) in settings.autoBackupVerifiedNames }
+            .toMap()
+        for (candidate in candidates) {
+            currentCoroutineContext().ensureActive()
+            val current = preferences.settings.value
+            if (!current.autoBackupEnabled || current.autoBackupTreeUri != treeUri) return
+
+            // Recheck the copies we count as retained, not only the deletion target.
+            // A removed or changed document must not count toward the keep minimum.
+            val stillMatches = tracked.filter { (snapshot, file) -> file.retentionDocument() == snapshot }
+            if (candidate !in AutoBackupRetention.candidates(
+                    treeUri, latest, current.autoBackupVerifiedNames, stillMatches.keys.toList(), current.autoBackupKeep
+                )
+            ) continue
+
+            val file = stillMatches[candidate] ?: continue
+            val receipt = candidate.receipt(treeUri) ?: continue
+            if (newest.retentionDocument() != latest) return
+            if (file.retentionDocument() != candidate) continue
+            val beforeDelete = preferences.settings.value
+            if (!beforeDelete.autoBackupEnabled || beforeDelete.autoBackupTreeUri != treeUri ||
+                beforeDelete.autoBackupKeep > current.autoBackupKeep
+            ) return
+            currentCoroutineContext().ensureActive()
+            if (runCatching { file.delete() }.getOrDefault(false)) {
+                preferences.forgetVerifiedBackup(receipt)
             }
-            .sortedByDescending { it.name.orEmpty() }
-        files.drop(keep.coerceAtLeast(2)).forEach { file ->
-            val name = file.name
-            if (file.delete() && name != null) preferences.forgetVerifiedBackup(name)
         }
     }
 

@@ -1,0 +1,12 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Locker</string>
+    <string name="tile_lock">Verrouiller Locker</string>
+    <string name="shortcut_new_note">Nouvelle note</string>
+    <string name="shortcut_new_secret">Nouveau secret</string>
+    <string name="shortcut_lock">Verrouiller le coffre-fort</string>
+    <string name="widget_name">État de Locker</string>
+    <string name="alias_calculator">Calculatrice</string>
+    <string name="alias_calendar">Agenda</string>
+    <string name="alias_notes">Notes</string>
+</resources>

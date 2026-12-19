@@ -1,0 +1,28 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="loc_lock_locked">BÓVEDA BLOQUEADA</string>
+    <string name="loc_lock_welcome">Te damos la bienvenida de nuevo</string>
+    <string name="loc_lock_subtitle">Desbloquea tu bóveda privada</string>
+    <string name="loc_lock_password_prompt">Introduce la contraseña de la bóveda</string>
+    <string name="loc_lock_hide_password">Ocultar contraseña</string>
+    <string name="loc_lock_show_password">Mostrar contraseña</string>
+    <string name="loc_lock_unlock_vault">Desbloquear la bóveda</string>
+    <string name="loc_lock_biometrics">Usar datos biométricos</string>
+    <string name="loc_lock_recovery_key">Usar clave de recuperación</string>
+    <string name="loc_lock_privacy">AES-256-GCM · Almacenamiento local de forma predeterminada</string>
+    <string name="loc_lock_recovery_description">Introduce la clave de recuperación que guardaste al crear la bóveda.</string>
+    <string name="loc_lock_unlock">Desbloquear</string>
+    <string name="loc_lock_cancel">Cancelar</string>
+    <string name="loc_lock_incorrect_password">Contraseña incorrecta. Inténtalo de nuevo.</string>
+    <string name="loc_lock_incorrect_recovery_key">Esa clave de recuperación no corresponde a esta bóveda.</string>
+    <string name="loc_lock_locked_during_unlock">La bóveda se bloqueó al intentar desbloquearla. Inténtalo de nuevo.</string>
+    <string name="loc_lock_biometric_start_error">No se pudo iniciar el desbloqueo biométrico. Usa tu contraseña.</string>
+    <string name="loc_lock_recovery_key_mismatch">Esa clave no corresponde a esta bóveda.</string>
+    <string name="loc_lock_trial">Bóveda temporal · %1$s</string>
+    <string name="loc_lock_auto_immediate">Se bloquea de inmediato</string>
+    <string name="loc_lock_auto_30_seconds">Se bloquea a los 30 segundos</string>
+    <string name="loc_lock_auto_1_minute">Se bloquea después de 1 minuto</string>
+    <string name="loc_lock_auto_5_minutes">Se bloquea a los 5 minutos</string>
+    <string name="loc_lock_auto_15_minutes">Se bloquea a los 15 minutos</string>
+    <string name="loc_lock_auto_seconds">Se bloquea a los %1$d s</string>
+</resources>

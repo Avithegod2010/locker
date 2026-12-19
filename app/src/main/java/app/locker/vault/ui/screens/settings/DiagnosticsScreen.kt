@@ -28,10 +28,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.locker.vault.R
 import app.locker.vault.BuildConfig
 import app.locker.vault.core.CrashReporter
 import app.locker.vault.core.Formatting
@@ -87,51 +89,51 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
                     } != null
                 }.getOrDefault(false)
             }
-            message = if (ok) "Diagnostics exported" else "Could not export diagnostics"
+            message = if (ok) context.getString(R.string.loc_backup_diagnostics_exported) else context.getString(R.string.loc_backup_could_not_export_diagnostics)
         }
     }
 
-    SettingsScaffold(title = "Diagnostics", onBack = onBack) {
+    SettingsScaffold(title = stringResource(R.string.loc_backup_diagnostics), onBack = onBack) {
         Spacer(Modifier.height(8.dp))
         InfoBanner(
             icon = Icons.Rounded.Info,
             tint = BrandBlue,
-            title = "Stays on this device",
-            text = "Locker records uncaught crashes in an app-private file. Exporting creates the text file you choose through the system picker; nothing is uploaded."
+            title = stringResource(R.string.loc_backup_stays_on_this_device),
+            text = stringResource(R.string.loc_backup_locker_records_uncaught_crashes_in_an_app_private_file_expor)
         )
 
-        SettingsSectionTitle("Build")
+        SettingsSectionTitle(stringResource(R.string.loc_backup_build))
         SettingsGroup {
             SettingRow(
                 icon = Icons.Rounded.Info,
                 tint = BrandViolet,
-                title = "Version",
+                title = stringResource(R.string.loc_backup_version),
                 value = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
             )
             RowDivider()
             SettingRow(
                 icon = Icons.Rounded.BugReport,
                 tint = BrandBlue,
-                title = "Android",
+                title = stringResource(R.string.loc_backup_android),
                 value = "${Build.VERSION.RELEASE} · SDK ${Build.VERSION.SDK_INT}"
             )
             RowDivider()
             SettingRow(
                 icon = Icons.Rounded.BugReport,
                 tint = BrandMint,
-                title = "Device",
+                title = stringResource(R.string.loc_backup_device),
                 value = "${Build.MANUFACTURER} ${Build.MODEL}"
             )
         }
 
-        SettingsSectionTitle("Crash reports")
+        SettingsSectionTitle(stringResource(R.string.loc_backup_crash_reports))
         SettingsGroup {
             SettingRow(
                 icon = Icons.Rounded.FileDownload,
                 tint = BrandMint,
-                title = "Export diagnostics",
-                subtitle = "Build information plus the crash log as a plain text file.",
-                value = "Text",
+                title = stringResource(R.string.loc_backup_export_diagnostics),
+                subtitle = stringResource(R.string.loc_backup_build_information_plus_the_crash_log_as_a_plain_text_file),
+                value = stringResource(R.string.loc_backup_text),
                 onClick = {
                     app.session.beginExternalActivity()
                     exportLauncher.launch("Locker-diagnostics.txt")
@@ -141,12 +143,12 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
             SettingRow(
                 icon = Icons.Rounded.DeleteSweep,
                 tint = BrandAmber,
-                title = "Clear crash log",
-                subtitle = "Removes every recorded crash from this device.",
+                title = stringResource(R.string.loc_backup_clear_crash_log),
+                subtitle = stringResource(R.string.loc_backup_removes_every_recorded_crash_from_this_device),
                 onClick = {
                     CrashReporter.clear(context)
                     log = ""
-                    message = "Crash log cleared"
+                    message = context.getString(R.string.loc_backup_crash_log_cleared)
                 }
             )
         }
@@ -169,7 +171,7 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    "No crash reports recorded. That's a good thing.",
+                    stringResource(R.string.loc_backup_no_crash_reports_recorded_that_s_a_good_thing),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(18.dp)

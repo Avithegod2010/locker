@@ -43,11 +43,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.locker.vault.R
 import app.locker.vault.ui.components.BackTopBar
 import app.locker.vault.ui.components.IconTile
 import app.locker.vault.ui.components.ScreenBackground
@@ -309,7 +311,7 @@ fun ChoiceDialog(
                             ) {
                                 Icon(
                                     Icons.Rounded.Check,
-                                    contentDescription = "Selected",
+                                    contentDescription = stringResource(R.string.loc_settings_shared_selected),
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(21.dp)
                                 )
@@ -320,7 +322,7 @@ fun ChoiceDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Done") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.loc_settings_shared_done)) }
         }
     )
 }
@@ -345,14 +347,14 @@ fun WhyNote(text: String, modifier: Modifier = Modifier) {
                 )
                 Spacer(Modifier.width(9.dp))
                 Text(
-                    "Why this matters",
+                    stringResource(R.string.loc_settings_shared_why),
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f)
                 )
                 Icon(
                     if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                    contentDescription = if (expanded) "Collapse" else "Expand",
+                    contentDescription = if (expanded) stringResource(R.string.loc_settings_shared_collapse) else stringResource(R.string.loc_settings_shared_expand),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp)
                 )

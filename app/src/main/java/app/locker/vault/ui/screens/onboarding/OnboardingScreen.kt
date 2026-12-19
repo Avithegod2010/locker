@@ -73,6 +73,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -113,6 +114,8 @@ fun OnboardingScreen() {
     var trialLoading by remember { mutableStateOf(false) }
     var trialError by remember { mutableStateOf<String?>(null) }
 
+    val trialFailureMessage = stringResource(R.string.loc_onboard_trial_error)
+
     fun createTrialVault() {
         if (trialLoading) return
         trialLoading = true
@@ -129,7 +132,7 @@ fun OnboardingScreen() {
             } else {
                 trialLoading = false
                 trialError = (result as? UnlockResult.Failure)?.message
-                    ?: "Could not create the temporary vault."
+                    ?: trialFailureMessage
             }
         }
     }
@@ -176,17 +179,17 @@ fun OnboardingScreen() {
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             shape = RoundedCornerShape(28.dp),
             icon = { Icon(Icons.Rounded.AutoAwesome, contentDescription = null) },
-            title = { Text("Try a temporary vault?") },
+            title = { Text(stringResource(R.string.loc_onboard_trial_title)) },
             text = {
                 Column {
                     Text(
-                        "Locker will create a vault with the default password ${TrialVault.DEFAULT_PASSWORD}. The recovery key is generated but not shown, and no real secrets should be stored until you set your own password.",
+                        stringResource(R.string.loc_onboard_trial_password_warning, TrialVault.DEFAULT_PASSWORD),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(Modifier.height(10.dp))
                     Text(
-                        "A reminder stays on the home screen and in Security. You can change the password anytime; your items stay the same.",
+                        stringResource(R.string.loc_onboard_trial_home_reminder),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -202,14 +205,14 @@ fun OnboardingScreen() {
             },
             confirmButton = {
                 TextButton(onClick = { createTrialVault() }, enabled = !trialLoading) {
-                    Text(if (trialLoading) "Creating…" else "Create trial vault")
+                    Text(if (trialLoading) stringResource(R.string.loc_onboard_trial_creating) else stringResource(R.string.loc_onboard_trial_create))
                 }
             },
             dismissButton = {
                 TextButton(
                     onClick = { showTrialConfirm = false },
                     enabled = !trialLoading
-                ) { Text("Cancel") }
+                ) { Text(stringResource(R.string.loc_onboard_cancel)) }
             }
         )
     }
@@ -276,14 +279,14 @@ private fun WelcomePage(onContinue: () -> Unit, onRestore: () -> Unit, onTrial: 
         GlowLogo()
         Spacer(Modifier.height(28.dp))
         Text(
-            "Locker",
+            stringResource(R.string.app_name),
             style = MaterialTheme.typography.displayLarge,
             color = MaterialTheme.colorScheme.onSurface,
             letterSpacing = (-1.5).sp
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            "Your private space for the things\nthat matter most.",
+            stringResource(R.string.loc_onboard_welcome_tagline),
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -293,40 +296,40 @@ private fun WelcomePage(onContinue: () -> Unit, onRestore: () -> Unit, onTrial: 
         FeatureRow(
             icon = Icons.Rounded.Shield,
             tint = BrandMint,
-            title = "Encrypted from the ground up",
-            subtitle = "AES-256-GCM and Argon2id protect every item."
+            title = stringResource(R.string.loc_onboard_welcome_encryption_title),
+            subtitle = stringResource(R.string.loc_onboard_welcome_encryption_body)
         )
         Spacer(Modifier.height(12.dp))
         FeatureRow(
             icon = Icons.Rounded.CloudOff,
             tint = BrandAmber,
-            title = "No account. No cloud.",
-            subtitle = "Your vault lives on this device. Nothing syncs."
+            title = stringResource(R.string.loc_onboard_welcome_offline_title),
+            subtitle = stringResource(R.string.loc_onboard_welcome_offline_body)
         )
         Spacer(Modifier.height(12.dp))
         FeatureRow(
             icon = Icons.Rounded.Fingerprint,
             tint = BrandViolet,
-            title = "Unlock in a heartbeat",
-            subtitle = "Biometrics backed by hardware secure keys."
+            title = stringResource(R.string.loc_onboard_welcome_biometric_title),
+            subtitle = stringResource(R.string.loc_onboard_welcome_biometric_body)
         )
         Spacer(Modifier.height(34.dp))
-        PrimaryButton(text = "Create your vault", onClick = onContinue)
+        PrimaryButton(text = stringResource(R.string.loc_onboard_welcome_create), onClick = onContinue)
         Spacer(Modifier.height(10.dp))
         OutlinedButton(onClick = onRestore, modifier = Modifier.fillMaxWidth()) {
-            Text("Restore an existing vault")
+            Text(stringResource(R.string.loc_onboard_welcome_restore))
         }
         Spacer(Modifier.height(6.dp))
         TextButton(onClick = onTrial) {
             Text(
-                "Just exploring? Try a sample vault",
+                stringResource(R.string.loc_onboard_welcome_trial),
                 color = MaterialTheme.colorScheme.primary,
                 style = MaterialTheme.typography.labelLarge
             )
         }
         Spacer(Modifier.height(8.dp))
         Text(
-            "No internet permission · No tracking · No accounts",
+            stringResource(R.string.loc_onboard_welcome_privacy),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
             textAlign = TextAlign.Center
@@ -454,20 +457,20 @@ private fun CreatePasswordPage(onBack: () -> Unit, onTrial: () -> Unit) {
         IconButton(onClick = onBack) {
             Icon(
                 Icons.Rounded.ArrowBack,
-                contentDescription = "Back",
+                contentDescription = stringResource(R.string.loc_onboard_back),
                 tint = MaterialTheme.colorScheme.onSurface
             )
         }
         Spacer(Modifier.height(16.dp))
         Text(
-            "Create your\nvault password",
+            stringResource(R.string.loc_onboard_password_title),
             style = MaterialTheme.typography.displayMedium,
             color = MaterialTheme.colorScheme.onSurface,
             lineHeight = 44.sp
         )
         Spacer(Modifier.height(12.dp))
         Text(
-            "This password encrypts everything. It never leaves your phone and can't be reset by anyone.",
+            stringResource(R.string.loc_onboard_password_explanation),
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             lineHeight = 24.sp
@@ -477,8 +480,8 @@ private fun CreatePasswordPage(onBack: () -> Unit, onTrial: () -> Unit) {
         LockerTextField(
             value = password,
             onValueChange = { password = it; error = null },
-            placeholder = "At least 10 characters",
-            label = "Password",
+            placeholder = stringResource(R.string.loc_onboard_password_minimum),
+            label = stringResource(R.string.loc_onboard_password_label),
             required = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
             visualTransformation = if (reveal) VisualTransformation.None else PasswordVisualTransformation(),
@@ -487,7 +490,7 @@ private fun CreatePasswordPage(onBack: () -> Unit, onTrial: () -> Unit) {
                 IconButton(onClick = { reveal = !reveal }) {
                     Icon(
                         if (reveal) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                        contentDescription = if (reveal) "Hide password" else "Show password",
+                        contentDescription = if (reveal) stringResource(R.string.loc_onboard_password_hide) else stringResource(R.string.loc_onboard_password_show),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -497,8 +500,8 @@ private fun CreatePasswordPage(onBack: () -> Unit, onTrial: () -> Unit) {
         LockerTextField(
             value = confirm,
             onValueChange = { confirm = it; error = null },
-            placeholder = "Repeat your password",
-            label = "Confirm password",
+            placeholder = stringResource(R.string.loc_onboard_password_repeat),
+            label = stringResource(R.string.loc_onboard_password_confirm),
             required = true,
             keyboardOptions = KeyboardOptions(
                 keyboardType = KeyboardType.Password,
@@ -529,18 +532,18 @@ private fun CreatePasswordPage(onBack: () -> Unit, onTrial: () -> Unit) {
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(Modifier.size(6.dp))
-                Text("Generate a strong password", color = MaterialTheme.colorScheme.primary)
+                Text(stringResource(R.string.loc_onboard_password_generate), color = MaterialTheme.colorScheme.primary)
             }
             if (generated) {
                 TextButton(onClick = {
                     app.secureClipboard.copy(
-                        label = "Locker vault password",
+                        label = context.getString(R.string.loc_onboard_password_clipboard),
                         value = password,
                         clearAfterSeconds = 120
                     )
                     android.widget.Toast.makeText(
                         context,
-                        "Password copied — store it safely",
+                        R.string.loc_onboard_password_copied,
                         android.widget.Toast.LENGTH_SHORT
                     ).show()
                 }) {
@@ -551,13 +554,13 @@ private fun CreatePasswordPage(onBack: () -> Unit, onTrial: () -> Unit) {
                         modifier = Modifier.size(17.dp)
                     )
                     Spacer(Modifier.size(4.dp))
-                    Text("Copy", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.loc_onboard_copy), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
         if (generated) {
             Text(
-                "Generated password revealed above. Save it before creating the vault; Locker cannot recover it.",
+                stringResource(R.string.loc_onboard_password_generated_warning),
                 style = MaterialTheme.typography.bodySmall,
                 color = BrandAmber,
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
@@ -567,7 +570,7 @@ private fun CreatePasswordPage(onBack: () -> Unit, onTrial: () -> Unit) {
         PasswordStrength(password)
         AnimatedVisibility(visible = confirm.isNotEmpty() && password != confirm) {
             Text(
-                "Passwords don't match yet.",
+                stringResource(R.string.loc_onboard_password_mismatch),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
                 modifier = Modifier.padding(top = 10.dp, start = 4.dp)
@@ -591,7 +594,7 @@ private fun CreatePasswordPage(onBack: () -> Unit, onTrial: () -> Unit) {
                 )
                 Spacer(Modifier.size(11.dp))
                 Text(
-                    "We'll generate a recovery key next. Keep it somewhere safe — it's the only backup for a forgotten password.",
+                    stringResource(R.string.loc_onboard_password_recovery_warning),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     lineHeight = 18.sp
@@ -611,7 +614,7 @@ private fun CreatePasswordPage(onBack: () -> Unit, onTrial: () -> Unit) {
 
         Spacer(Modifier.height(26.dp))
         PrimaryButton(
-            text = "Create vault",
+            text = stringResource(R.string.loc_onboard_password_create),
             onClick = { submit() },
             enabled = valid,
             loading = loading
@@ -619,7 +622,7 @@ private fun CreatePasswordPage(onBack: () -> Unit, onTrial: () -> Unit) {
         Spacer(Modifier.height(6.dp))
         TextButton(onClick = onTrial, enabled = !loading) {
             Text(
-                "Skip setup and try a temporary vault",
+                stringResource(R.string.loc_onboard_password_skip_to_trial),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.labelLarge
             )
@@ -637,7 +640,7 @@ private fun CreatePasswordPage(onBack: () -> Unit, onTrial: () -> Unit) {
             )
             Spacer(Modifier.size(6.dp))
             Text(
-                "Argon2id · 96 MB · AES-256-GCM",
+                stringResource(R.string.loc_onboard_password_algorithm),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
             )
@@ -650,7 +653,7 @@ private fun CreatePasswordPage(onBack: () -> Unit, onTrial: () -> Unit) {
 private fun PasswordStrength(password: String) {
     if (password.isEmpty()) return
     val score = scorePassword(password)
-    val labels = listOf("Very weak", "Weak", "Fair", "Strong", "Excellent")
+    val labels = listOf(stringResource(R.string.loc_onboard_strength_very_weak), stringResource(R.string.loc_onboard_strength_weak), stringResource(R.string.loc_onboard_strength_fair), stringResource(R.string.loc_onboard_strength_strong), stringResource(R.string.loc_onboard_strength_excellent))
     val colors = listOf(
         MaterialTheme.colorScheme.error,
         BrandAmber,
@@ -708,11 +711,12 @@ fun RecoveryKeyScreen() {
     var verifyError by remember { mutableStateOf<String?>(null) }
     val rawCode = code ?: ""
     val display = remember(rawCode) { RecoveryCodeFormat.display(rawCode) }
+    val generatingLabel = stringResource(R.string.loc_onboard_recovery_generating)
 
     fun verify(): Boolean {
         val ok = RecoveryCodeFormat.verify(rawCode, listOf(answer1, answer2))
         if (!ok) {
-            verifyError = "Those groups don't match the recovery key. Check your written copy."
+            verifyError = context.getString(R.string.loc_onboard_recovery_mismatch)
             return false
         }
         app.session.acknowledgeRecoverySaved()
@@ -745,7 +749,7 @@ fun RecoveryKeyScreen() {
         }
         Spacer(Modifier.height(24.dp))
         Text(
-            "Save your\nrecovery key",
+            stringResource(R.string.loc_onboard_recovery_title),
             style = MaterialTheme.typography.displayMedium,
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center,
@@ -753,7 +757,7 @@ fun RecoveryKeyScreen() {
         )
         Spacer(Modifier.height(12.dp))
         Text(
-            "This is the only way back into your vault if you forget your password. Write it down and keep it somewhere private.",
+            stringResource(R.string.loc_onboard_recovery_description),
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -769,7 +773,7 @@ fun RecoveryKeyScreen() {
             Column(Modifier.padding(20.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        "RECOVERY KEY",
+                        stringResource(R.string.loc_onboard_recovery_label),
                         style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.4.sp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f)
@@ -778,13 +782,13 @@ fun RecoveryKeyScreen() {
                         onClick = {
                                     if (display.isNotBlank()) {
                                         app.secureClipboard.copy(
-                                            label = "Locker recovery key",
+                                            label = context.getString(R.string.loc_onboard_recovery_clipboard),
                                             value = display.replace(" ", "").replace("\n", ""),
                                             clearAfterSeconds = 120
                                         )
                                 android.widget.Toast.makeText(
                                     context,
-                                    "Recovery key copied",
+                                    R.string.loc_onboard_recovery_copied,
                                     android.widget.Toast.LENGTH_SHORT
                                 ).show()
                             }
@@ -793,7 +797,7 @@ fun RecoveryKeyScreen() {
                     ) {
                         Icon(
                             Icons.Rounded.ContentCopy,
-                            contentDescription = "Copy recovery key",
+                            contentDescription = stringResource(R.string.loc_onboard_recovery_copy),
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(19.dp)
                         )
@@ -801,7 +805,7 @@ fun RecoveryKeyScreen() {
                 }
                 Spacer(Modifier.height(14.dp))
                 Text(
-                    text = display.ifBlank { "Generating…" },
+                    text = display.ifBlank { generatingLabel },
                     style = MaterialTheme.typography.bodyLarge.copy(
                         fontFamily = FontFamily.Monospace,
                         fontSize = 15.sp,
@@ -820,7 +824,7 @@ fun RecoveryKeyScreen() {
                     )
                     Spacer(Modifier.size(8.dp))
                     Text(
-                        "If someone else gets this key, they can read your vault. Don't store it in screenshots or cloud notes.",
+                        stringResource(R.string.loc_onboard_recovery_private_warning),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         lineHeight = 17.sp
@@ -837,14 +841,14 @@ fun RecoveryKeyScreen() {
             ) {
                 Checkbox(checked = saved, onCheckedChange = { saved = it })
                 Text(
-                    "I've saved my recovery key somewhere safe",
+                    stringResource(R.string.loc_onboard_recovery_saved),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             Spacer(Modifier.height(18.dp))
             PrimaryButton(
-                text = "Continue",
+                text = stringResource(R.string.loc_onboard_continue),
                 onClick = {
                     if (saved) {
                         verifying = true
@@ -855,13 +859,13 @@ fun RecoveryKeyScreen() {
             )
         } else {
             Text(
-                "Confirm your copy",
+                stringResource(R.string.loc_onboard_recovery_verify_title),
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onSurface
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                "Type these groups from your written copy. This proves the key is recoverable before we finish setup.",
+                stringResource(R.string.loc_onboard_recovery_verify_body),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
@@ -870,16 +874,16 @@ fun RecoveryKeyScreen() {
             LockerTextField(
                 value = answer1,
                 onValueChange = { answer1 = it; verifyError = null },
-                placeholder = "Group 2",
-                label = "Group 2",
+                placeholder = stringResource(R.string.loc_onboard_recovery_group_2),
+                label = stringResource(R.string.loc_onboard_recovery_group_2),
                 required = true
             )
             Spacer(Modifier.height(10.dp))
             LockerTextField(
                 value = answer2,
                 onValueChange = { answer2 = it; verifyError = null },
-                placeholder = "Group 4",
-                label = "Group 4",
+                placeholder = stringResource(R.string.loc_onboard_recovery_group_4),
+                label = stringResource(R.string.loc_onboard_recovery_group_4),
                 required = true
             )
             if (verifyError != null) {
@@ -892,7 +896,7 @@ fun RecoveryKeyScreen() {
             }
             Spacer(Modifier.height(18.dp))
             PrimaryButton(
-                text = "Verify and continue",
+                text = stringResource(R.string.loc_onboard_recovery_verify),
                 onClick = { verify() },
                 enabled = answer1.isNotBlank() && answer2.isNotBlank()
             )
@@ -901,7 +905,7 @@ fun RecoveryKeyScreen() {
                 verifying = false
                 verifyError = null
             }) {
-                Text("Show the key again", color = MaterialTheme.colorScheme.primary)
+                Text(stringResource(R.string.loc_onboard_recovery_show_again), color = MaterialTheme.colorScheme.primary)
             }
         }
         Spacer(Modifier.height(28.dp))
@@ -956,7 +960,7 @@ fun BiometricSetupScreen() {
         }
         Spacer(Modifier.height(30.dp))
         Text(
-            "Unlock in\na heartbeat",
+            stringResource(R.string.loc_onboard_biometric_title),
             style = MaterialTheme.typography.displayMedium,
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center,
@@ -965,9 +969,9 @@ fun BiometricSetupScreen() {
         Spacer(Modifier.height(14.dp))
         Text(
             if (canUse) {
-                "Your fingerprint is verified by Android's hardware-backed Keystore. The vault key is never stored in plain text."
+                stringResource(R.string.loc_onboard_biometric_hardware_body)
             } else {
-                "No fingerprint or face unlock is set up on this device yet. You can add it later in Security settings."
+                stringResource(R.string.loc_onboard_biometric_unconfigured_body)
             },
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -977,7 +981,7 @@ fun BiometricSetupScreen() {
         Spacer(Modifier.height(44.dp))
         if (canUse) {
             PrimaryButton(
-                text = if (enabling) "Waiting for fingerprint…" else "Enable biometric unlock",
+                text = if (enabling) stringResource(R.string.loc_onboard_biometric_waiting) else stringResource(R.string.loc_onboard_biometric_enable),
                 onClick = {
                     enabling = true
                     error = null
@@ -990,7 +994,7 @@ fun BiometricSetupScreen() {
                         )
                     }.onFailure {
                         enabling = false
-                        error = "Biometric unlock is unavailable on this device."
+                        error = context.getString(R.string.loc_onboard_biometric_error)
                     }
                 },
                 enabled = !enabling
@@ -998,14 +1002,14 @@ fun BiometricSetupScreen() {
             Spacer(Modifier.height(18.dp))
             TextButton(onClick = { app.session.completeOnboarding() }) {
                 Text(
-                    "Skip for now",
+                    stringResource(R.string.loc_onboard_biometric_skip),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.labelLarge
                 )
             }
         } else {
             PrimaryButton(
-                text = "Continue with password",
+                text = stringResource(R.string.loc_onboard_biometric_password),
                 onClick = { app.session.completeOnboarding() }
             )
         }
@@ -1020,7 +1024,7 @@ fun BiometricSetupScreen() {
         }
         Spacer(Modifier.height(40.dp))
         Text(
-            "You can change this anytime in Security settings.",
+            stringResource(R.string.loc_onboard_biometric_change_later),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
             textAlign = TextAlign.Center

@@ -1,0 +1,28 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="loc_lock_locked">VAULT LOCKED</string>
+    <string name="loc_lock_welcome">Welcome back</string>
+    <string name="loc_lock_subtitle">Unlock your private vault</string>
+    <string name="loc_lock_password_prompt">Enter your vault password</string>
+    <string name="loc_lock_hide_password">Hide password</string>
+    <string name="loc_lock_show_password">Show password</string>
+    <string name="loc_lock_unlock_vault">Unlock vault</string>
+    <string name="loc_lock_biometrics">Use biometrics</string>
+    <string name="loc_lock_recovery_key">Use recovery key</string>
+    <string name="loc_lock_privacy">AES-256-GCM · Stored locally by default</string>
+    <string name="loc_lock_recovery_description">Enter the recovery key you saved when you created the vault.</string>
+    <string name="loc_lock_unlock">Unlock</string>
+    <string name="loc_lock_cancel">Cancel</string>
+    <string name="loc_lock_incorrect_password">Incorrect password. Try again.</string>
+    <string name="loc_lock_incorrect_recovery_key">That recovery key doesn\'t match this vault.</string>
+    <string name="loc_lock_locked_during_unlock">Vault locked during unlock. Try again.</string>
+    <string name="loc_lock_biometric_start_error">Could not start biometric unlock. Use your password.</string>
+    <string name="loc_lock_recovery_key_mismatch">That key doesn\'t match this vault.</string>
+    <string name="loc_lock_trial">Temporary vault · %1$s</string>
+    <string name="loc_lock_auto_immediate">Auto-locks immediately</string>
+    <string name="loc_lock_auto_30_seconds">Auto-locks after 30 seconds</string>
+    <string name="loc_lock_auto_1_minute">Auto-locks after 1 minute</string>
+    <string name="loc_lock_auto_5_minutes">Auto-locks after 5 minutes</string>
+    <string name="loc_lock_auto_15_minutes">Auto-locks after 15 minutes</string>
+    <string name="loc_lock_auto_seconds">Auto-locks after %1$ds</string>
+</resources>

@@ -95,6 +95,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -104,6 +106,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
+import app.locker.vault.R
 import app.locker.vault.core.CollectionLocks
 import app.locker.vault.core.SharedContent
 import app.locker.vault.core.SortMode
@@ -216,8 +219,8 @@ fun HomeScreen(navController: NavController) {
                 is VaultEvent.Message -> snackbarHostState.showSnackbar(event.text)
                 is VaultEvent.Deleted -> {
                     val result = snackbarHostState.showSnackbar(
-                        message = "\"${event.item.title}\" moved to trash",
-                        actionLabel = "Undo",
+                        message = context.getString(R.string.loc_home_moved_to_trash_message, event.item.title),
+                        actionLabel = context.getString(R.string.loc_home_undo),
                         withDismissAction = true
                     )
                     if (result == SnackbarResult.ActionPerformed) {
@@ -311,7 +314,7 @@ fun HomeScreen(navController: NavController) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 Icons.Rounded.PhotoCamera,
-                                contentDescription = "Take a private photo",
+                                contentDescription = stringResource(R.string.loc_home_private_photo),
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(26.dp)
                             )
@@ -328,7 +331,7 @@ fun HomeScreen(navController: NavController) {
                     ) {
                         Icon(
                             Icons.Rounded.Add,
-                            contentDescription = "Add to Locker",
+                            contentDescription = stringResource(R.string.loc_home_add_to_locker),
                             modifier = Modifier.size(28.dp)
                         )
                     }
@@ -486,7 +489,7 @@ fun HomeScreen(navController: NavController) {
                                     modifier = Modifier.size(15.dp)
                                 )
                                 Spacer(Modifier.width(6.dp))
-                                Text("Save search")
+                                Text(stringResource(R.string.loc_home_save_search))
                             }
                         }
                     }
@@ -565,7 +568,7 @@ fun HomeScreen(navController: NavController) {
                                 )
                                 Spacer(Modifier.height(14.dp))
                                 Text(
-                                    "Encrypting photo…",
+                                    stringResource(R.string.loc_home_encrypting_photo),
                                     style = MaterialTheme.typography.titleSmall,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
@@ -582,11 +585,11 @@ fun HomeScreen(navController: NavController) {
             onDismissRequest = { showSaveSearch = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             shape = RoundedCornerShape(28.dp),
-            title = { Text("Save smart folder") },
+            title = { Text(stringResource(R.string.loc_home_save_smart_folder)) },
             text = {
                 Column {
                     Text(
-                        "This runs \"${state.filter.query}\" every time you open it.",
+                        stringResource(R.string.loc_home_saved_search_description, state.filter.query),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -594,8 +597,8 @@ fun HomeScreen(navController: NavController) {
                     LockerTextField(
                         value = saveSearchName,
                         onValueChange = { saveSearchName = it },
-                        placeholder = "Banks",
-                        label = "Name"
+                        placeholder = stringResource(R.string.loc_home_banks),
+                        label = stringResource(R.string.loc_home_name)
                     )
                 }
             },
@@ -609,11 +612,11 @@ fun HomeScreen(navController: NavController) {
                         )
                     )
                     showSaveSearch = false
-                    scope.launch { snackbarHostState.showSnackbar("Smart folder saved") }
-                }) { Text("Save") }
+                    scope.launch { snackbarHostState.showSnackbar(context.getString(R.string.loc_home_smart_folder_saved)) }
+                }) { Text(stringResource(R.string.loc_home_save)) }
             },
             dismissButton = {
-                TextButton(onClick = { showSaveSearch = false }) { Text("Cancel") }
+                TextButton(onClick = { showSaveSearch = false }) { Text(stringResource(R.string.loc_home_cancel)) }
             }
         )
     }
@@ -627,7 +630,7 @@ fun HomeScreen(navController: NavController) {
                         if (app.isSampleOnly) {
                             android.widget.Toast.makeText(
                                 context,
-                                "Set a personal password before importing private files",
+                                context.getString(R.string.loc_home_set_personal_before_import),
                                 android.widget.Toast.LENGTH_SHORT
                             ).show()
                         } else {
@@ -718,10 +721,10 @@ fun HomeScreen(navController: NavController) {
             onDismissRequest = { bulkDeleteConfirm = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             shape = RoundedCornerShape(28.dp),
-            title = { Text("Move ${selectedItems.size} items to trash?") },
+            title = { Text(stringResource(R.string.loc_home_bulk_trash_title, selectedItems.size)) },
             text = {
                 Text(
-                    "They will stay in Trash for 30 days before being deleted permanently.",
+                    stringResource(R.string.loc_home_trash_retention),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             },
@@ -731,11 +734,11 @@ fun HomeScreen(navController: NavController) {
                     bulkDeleteConfirm = false
                     exitSelection()
                 }) {
-                    Text("Move to trash", color = MaterialTheme.colorScheme.error)
+                    Text(stringResource(R.string.loc_home_move_to_trash), color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { bulkDeleteConfirm = false }) { Text("Cancel") }
+                TextButton(onClick = { bulkDeleteConfirm = false }) { Text(stringResource(R.string.loc_home_cancel)) }
             }
         )
     }
@@ -764,7 +767,7 @@ fun HomeScreen(navController: NavController) {
                         collectionIds = emptyList()
                     )
                     app.pendingShare.value = null
-                    snackbarHostState.showSnackbar("Saved to your encrypted inbox")
+                    snackbarHostState.showSnackbar(context.getString(R.string.loc_home_saved_to_encrypted_inbox))
                 }
             },
             onSaveFiles = {
@@ -811,7 +814,7 @@ private fun FilterRow(
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         Icons.Rounded.Tune,
-                        contentDescription = "Filter and sort",
+                        contentDescription = stringResource(R.string.loc_home_filter_and_sort),
                         tint = if (state.filter.type != null) {
                             MaterialTheme.colorScheme.onPrimaryContainer
                         } else {
@@ -824,7 +827,7 @@ private fun FilterRow(
         }
         item {
             FilterPill(
-                label = "Important",
+                label = stringResource(R.string.loc_home_important),
                 selected = state.filter.favoritesOnly,
                 onClick = onFavorites
             )
@@ -842,7 +845,7 @@ private fun FilterRow(
         }
         item {
             FilterPill(
-                label = "Uncategorized",
+                label = stringResource(R.string.loc_home_uncategorized),
                 selected = state.filter.uncategorizedOnly,
                 onClick = onUncategorized
             )
@@ -871,27 +874,27 @@ private fun SelectionBar(
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onClose) {
-                Icon(Icons.Rounded.Close, contentDescription = "Exit selection")
+                Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.loc_home_exit_selection))
             }
             Text(
-                "$count selected",
+                stringResource(R.string.loc_home_count_selected, count),
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f)
             )
             IconButton(onClick = onFavorite) {
-                Icon(Icons.Rounded.Star, contentDescription = "Mark important")
+                Icon(Icons.Rounded.Star, contentDescription = stringResource(R.string.loc_home_mark_important))
             }
             IconButton(onClick = onMove) {
-                Icon(Icons.Rounded.Folder, contentDescription = "Move to collection")
+                Icon(Icons.Rounded.Folder, contentDescription = stringResource(R.string.loc_home_move_to_collection))
             }
             IconButton(onClick = onTag) {
-                Icon(Icons.Rounded.Sell, contentDescription = "Add tag")
+                Icon(Icons.Rounded.Sell, contentDescription = stringResource(R.string.loc_home_add_tag))
             }
             IconButton(onClick = onDelete) {
                 Icon(
                     Icons.Rounded.Delete,
-                    contentDescription = "Move to trash",
+                    contentDescription = stringResource(R.string.loc_home_move_to_trash),
                     tint = MaterialTheme.colorScheme.error
                 )
             }
@@ -920,7 +923,7 @@ private fun FolderOnlyList(
     ) {
         item(key = "folder:unfiled") {
             FolderRow(
-                name = "Unfiled",
+                name = stringResource(R.string.loc_home_unfiled),
                 count = unfiled,
                 icon = Icons.Rounded.Inbox,
                 locked = false,
@@ -974,7 +977,7 @@ private fun FolderRow(
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                 )
                 Text(
-                    "$count item${if (count == 1) "" else "s"}",
+                    pluralStringResource(R.plurals.loc_home_folder_items, count, count),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1017,30 +1020,30 @@ private fun VaultList(
             if (state.hasActiveFilter) {
                 EmptyState(
                     icon = Icons.Rounded.Search,
-                    title = if (state.filter.query.isNotBlank()) "No matches" else "Nothing here yet",
+                    title = if (state.filter.query.isNotBlank()) stringResource(R.string.loc_home_no_matches) else stringResource(R.string.loc_home_nothing_here),
                     subtitle = if (state.filter.query.isNotBlank()) {
-                        "Try a different word, or clear your filters."
+                        stringResource(R.string.loc_home_try_filters)
                     } else {
-                        "No items match this filter."
+                        stringResource(R.string.loc_home_no_filter_items)
                     }
                 )
                 TextButton(onClick = onClearFilters) {
-                    Text("Clear filters", color = MaterialTheme.colorScheme.primary)
+                    Text(stringResource(R.string.loc_home_clear_filters), color = MaterialTheme.colorScheme.primary)
                 }
             } else if (state.activeCount > 0) {
                 EmptyState(
                     icon = Icons.Rounded.Image,
-                    title = "Photos live in Photos",
-                    subtitle = "Your photos and videos are in the gallery, encrypted like everything else."
+                    title = stringResource(R.string.loc_home_photos_title),
+                    subtitle = stringResource(R.string.loc_home_photos_subtitle)
                 )
                 TextButton(onClick = onOpenGallery) {
-                    Text("Open Photos", color = MaterialTheme.colorScheme.primary)
+                    Text(stringResource(R.string.loc_home_open_photos), color = MaterialTheme.colorScheme.primary)
                 }
             } else {
                 EmptyState(
                     icon = Icons.Rounded.Lock,
-                    title = "Your vault is empty",
-                    subtitle = "Tap + to add a secret, note, photo, or file. Everything is encrypted before it touches the disk."
+                    title = stringResource(R.string.loc_home_vault_empty),
+                    subtitle = stringResource(R.string.loc_home_vault_empty_subtitle)
                 )
             }
         }
@@ -1166,7 +1169,7 @@ private fun VaultItemRow(
                 if (item.favorite) {
                     Icon(
                         Icons.Rounded.Star,
-                        contentDescription = "Important",
+                        contentDescription = stringResource(R.string.loc_home_important),
                         tint = MaterialTheme.colorScheme.tertiary,
                         modifier = Modifier
                             .padding(horizontal = 3.dp)
@@ -1180,7 +1183,7 @@ private fun VaultItemRow(
                     ) {
                         Icon(
                             Icons.Rounded.MoreVert,
-                            contentDescription = "Item actions",
+                            contentDescription = stringResource(R.string.loc_home_item_actions),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
                             modifier = Modifier.size(20.dp)
                         )
@@ -1191,16 +1194,16 @@ private fun VaultItemRow(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
                     ) {
                         DropdownMenuItem(
-                            text = { Text("Open") },
+                            text = { Text(stringResource(R.string.loc_home_open)) },
                             onClick = { menuOpen = false; onOpen() }
                         )
                         DropdownMenuItem(
-                            text = { Text("Select") },
+                            text = { Text(stringResource(R.string.loc_home_select)) },
                             leadingIcon = { Icon(Icons.Rounded.Check, contentDescription = null) },
                             onClick = { menuOpen = false; onLongPress() }
                         )
                         DropdownMenuItem(
-                            text = { Text(if (item.favorite) "Remove from Important" else "Mark as important") },
+                            text = { Text(if (item.favorite) stringResource(R.string.loc_home_remove_from_important) else stringResource(R.string.loc_home_mark_as_important)) },
                             leadingIcon = {
                                 Icon(
                                     if (item.favorite) Icons.Rounded.Star else Icons.Rounded.FavoriteBorder,
@@ -1210,12 +1213,12 @@ private fun VaultItemRow(
                             onClick = { menuOpen = false; onFavorite() }
                         )
                         DropdownMenuItem(
-                            text = { Text("Add to collection") },
+                            text = { Text(stringResource(R.string.loc_home_add_to_collection)) },
                             leadingIcon = { Icon(Icons.Rounded.Folder, contentDescription = null) },
                             onClick = { menuOpen = false; onPickCollections() }
                         )
                         DropdownMenuItem(
-                            text = { Text("Move to trash", color = MaterialTheme.colorScheme.error) },
+                            text = { Text(stringResource(R.string.loc_home_move_to_trash), color = MaterialTheme.colorScheme.error) },
                             leadingIcon = {
                                 Icon(
                                     Icons.Rounded.Delete,
@@ -1257,13 +1260,13 @@ private fun FilterSheet(
                 .padding(start = 22.dp, end = 22.dp, bottom = 24.dp)
         ) {
             Text(
-                "Filter & sort",
+                stringResource(R.string.loc_home_filter_sort_title),
                 style = MaterialTheme.typography.headlineSmall,
                 color = MaterialTheme.colorScheme.onSurface
             )
             Spacer(Modifier.height(22.dp))
             Text(
-                "TYPE",
+                stringResource(R.string.loc_home_filter_type),
                 style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.2.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -1273,7 +1276,7 @@ private fun FilterSheet(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 FilterPill(
-                    label = "All",
+                    label = stringResource(R.string.loc_home_all),
                     selected = state.filter.type == null,
                     onClick = { onType(null) }
                 )
@@ -1292,7 +1295,7 @@ private fun FilterSheet(
                     }
                 if (!state.mediaInList) {
                     FilterPill(
-                        label = "Photos & videos",
+                        label = stringResource(R.string.loc_home_photos_videos),
                         selected = false,
                         onClick = { onType(null); onOpenGallery() },
                         leadingIcon = Icons.Rounded.Image
@@ -1302,7 +1305,7 @@ private fun FilterSheet(
             Spacer(Modifier.height(24.dp))
             if (state.allTags.isNotEmpty()) {
                 Text(
-                    "TAG",
+                    stringResource(R.string.loc_home_filter_tag),
                     style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.2.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1322,7 +1325,7 @@ private fun FilterSheet(
                 Spacer(Modifier.height(24.dp))
             }
             Text(
-                "SORT BY",
+                stringResource(R.string.loc_home_sort_by),
                 style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.2.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -1331,9 +1334,9 @@ private fun FilterSheet(
                 SortMode.entries.forEach { mode ->
                     FilterPill(
                         label = when (mode) {
-                            SortMode.NEWEST -> "Newest"
-                            SortMode.OLDEST -> "Oldest"
-                            SortMode.NAME -> "A–Z"
+                            SortMode.NEWEST -> stringResource(R.string.loc_home_newest)
+                            SortMode.OLDEST -> stringResource(R.string.loc_home_oldest)
+                            SortMode.NAME -> stringResource(R.string.loc_home_alphabetical)
                         },
                         selected = state.sortMode == mode,
                         onClick = { onSort(mode) }
@@ -1342,7 +1345,7 @@ private fun FilterSheet(
             }
             Spacer(Modifier.height(26.dp))
             TextButton(onClick = { onReset(); onDismiss() }) {
-                Text("Reset filters", color = MaterialTheme.colorScheme.primary)
+                Text(stringResource(R.string.loc_home_reset_filters), color = MaterialTheme.colorScheme.primary)
             }
         }
     }
@@ -1492,12 +1495,12 @@ private fun CollectionPickerDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         shape = RoundedCornerShape(28.dp),
-        title = { Text("Add to collection", style = MaterialTheme.typography.headlineSmall) },
+        title = { Text(stringResource(R.string.loc_home_add_to_collection), style = MaterialTheme.typography.headlineSmall) },
         text = {
             Column {
                 if (allCollections.isEmpty()) {
                     Text(
-                        "No collections yet. Create one from the Collections screen.",
+                        stringResource(R.string.loc_home_no_collections),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1549,10 +1552,10 @@ private fun CollectionPickerDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(selected.toList()) }) { Text("Save") }
+            TextButton(onClick = { onSave(selected.toList()) }) { Text(stringResource(R.string.loc_home_save)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.loc_home_cancel), color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     )
 }
@@ -1569,11 +1572,11 @@ private fun ShareInboxDialog(
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         shape = RoundedCornerShape(28.dp),
         icon = { Icon(Icons.Rounded.Shield, contentDescription = null, tint = BrandMint) },
-        title = { Text("Save to Locker", style = MaterialTheme.typography.headlineSmall) },
+        title = { Text(stringResource(R.string.loc_home_save_to_locker), style = MaterialTheme.typography.headlineSmall) },
         text = {
             Column {
                 Text(
-                    "This content is waiting in memory. It will be encrypted and tagged #inbox.",
+                    stringResource(R.string.loc_home_shared_content_notice),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1596,7 +1599,7 @@ private fun ShareInboxDialog(
                 if (content.uris.isNotEmpty()) {
                     Spacer(Modifier.height(12.dp))
                     Text(
-                        "${content.uris.size} file${if (content.uris.size == 1) "" else "s"} attached",
+                        pluralStringResource(R.plurals.loc_home_attached_files, content.uris.size, content.uris.size),
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -1606,15 +1609,15 @@ private fun ShareInboxDialog(
         confirmButton = {
             Row {
                 if (!content.text.isNullOrBlank()) {
-                    TextButton(onClick = onSaveText) { Text("Save note") }
+                    TextButton(onClick = onSaveText) { Text(stringResource(R.string.loc_home_save_note)) }
                 }
                 if (content.uris.isNotEmpty()) {
-                    TextButton(onClick = onSaveFiles) { Text("Save items") }
+                    TextButton(onClick = onSaveFiles) { Text(stringResource(R.string.loc_home_save_items)) }
                 }
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.loc_home_cancel)) }
         }
     )
 }
@@ -1630,12 +1633,12 @@ private fun BulkCollectionDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         shape = RoundedCornerShape(28.dp),
-        title = { Text("Move to collection", style = MaterialTheme.typography.headlineSmall) },
+        title = { Text(stringResource(R.string.loc_home_move_to_collection), style = MaterialTheme.typography.headlineSmall) },
         text = {
             Column {
                 if (collections.isEmpty()) {
                     Text(
-                        "No collections yet. Create one from the Collections screen.",
+                        stringResource(R.string.loc_home_no_collections),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1688,11 +1691,11 @@ private fun BulkCollectionDialog(
         },
         confirmButton = {
             TextButton(onClick = { onSave(selected) }, enabled = selected.isNotEmpty()) {
-                Text("Move")
+                Text(stringResource(R.string.loc_home_move))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.loc_home_cancel)) }
         }
     )
 }
@@ -1707,13 +1710,13 @@ private fun BulkTagDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         shape = RoundedCornerShape(28.dp),
-        title = { Text("Add a tag", style = MaterialTheme.typography.headlineSmall) },
+        title = { Text(stringResource(R.string.loc_home_add_a_tag), style = MaterialTheme.typography.headlineSmall) },
         text = {
             LockerTextField(
                 value = tag,
                 onValueChange = { tag = it },
-                placeholder = "e.g. travel, work, family",
-                label = "Tag",
+                placeholder = stringResource(R.string.loc_home_tag_example),
+                label = stringResource(R.string.loc_home_tag),
                 required = true
             )
         },
@@ -1721,10 +1724,10 @@ private fun BulkTagDialog(
             TextButton(
                 onClick = { onSave(tag) },
                 enabled = tag.isNotBlank()
-            ) { Text("Add tag") }
+            ) { Text(stringResource(R.string.loc_home_add_tag)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.loc_home_cancel)) }
         }
     )
 }
@@ -1878,7 +1881,7 @@ private fun DeleteTrialVaultDialog(onDismiss: () -> Unit) {
         },
         dismissButton = {
             TextButton(onClick = onDismiss, enabled = !deleting) {
-                Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.loc_home_cancel), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     )

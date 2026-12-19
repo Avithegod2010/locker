@@ -33,10 +33,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import app.locker.vault.R
 import app.locker.vault.core.Formatting
 import app.locker.vault.data.BackupArchive
 import app.locker.vault.data.BackupManager
@@ -163,21 +165,20 @@ fun RestoreVaultScreen(onBack: () -> Unit) {
             Spacer(Modifier.height(24.dp))
             Icon(Icons.Rounded.Restore, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.height(12.dp))
-            Text("Restore a vault", style = MaterialTheme.typography.headlineMedium)
+            Text(stringResource(R.string.loc_onboard_restore_title), style = MaterialTheme.typography.headlineMedium)
             Spacer(Modifier.height(8.dp))
             Text(
-                "Use this when you changed phone or reinstalled Locker. The backup password " +
-                    "unlocks the archive; you then choose a new password for the restored vault.",
+                stringResource(R.string.loc_onboard_restore_description),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(Modifier.height(20.dp))
 
             LockerCard(modifier = Modifier.fillMaxWidth()) {
-                Text("1 · Choose the backup", style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.loc_onboard_restore_step_choose), style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    uri?.lastPathSegment ?: "No file selected",
+                    uri?.lastPathSegment ?: stringResource(R.string.loc_onboard_restore_no_file),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -185,14 +186,14 @@ fun RestoreVaultScreen(onBack: () -> Unit) {
                 OutlinedButton(
                     onClick = { pick.launch(arrayOf("*/*")) },
                     modifier = Modifier.fillMaxWidth()
-                ) { Text("Choose .locker file") }
+                ) { Text(stringResource(R.string.loc_onboard_restore_choose_file)) }
 
                 Spacer(Modifier.height(16.dp))
                 LockerTextField(
                     value = backupPassword,
                     onValueChange = { backupPassword = it; error = null },
-                    placeholder = "Backup password",
-                    label = "2 · Backup password",
+                    placeholder = stringResource(R.string.loc_onboard_restore_backup_password),
+                    label = stringResource(R.string.loc_onboard_restore_step_backup_password),
                     isSensitive = true,
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(
@@ -201,14 +202,14 @@ fun RestoreVaultScreen(onBack: () -> Unit) {
                     )
                 )
                 Spacer(Modifier.height(10.dp))
-                PrimaryButton(text = "Verify backup", onClick = { verify() }, enabled = !busy)
+                PrimaryButton(text = stringResource(R.string.loc_onboard_restore_verify), onClick = { verify() }, enabled = !busy)
 
                 report?.let { value ->
                     Spacer(Modifier.height(16.dp))
-                    Text("3 · Verification result", style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.loc_onboard_restore_step_verification), style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        if (value.isHealthy) "All records authenticated · archive checksum valid"
+                        if (value.isHealthy) stringResource(R.string.loc_onboard_restore_verified)
                         else "FAILED · ${value.issues.size} problem(s) found",
                         style = MaterialTheme.typography.bodyMedium,
                         color = if (value.isHealthy) MaterialTheme.colorScheme.primary
@@ -233,11 +234,10 @@ fun RestoreVaultScreen(onBack: () -> Unit) {
             if (report?.isHealthy == true) {
                 Spacer(Modifier.height(16.dp))
                 LockerCard(modifier = Modifier.fillMaxWidth()) {
-                    Text("4 · New vault credentials", style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.loc_onboard_restore_step_credentials), style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        "Your old items stay encrypted with their original key. The backup " +
-                            "password is not your new vault password, and you will get a new recovery code.",
+                        stringResource(R.string.loc_onboard_restore_new_credentials_description),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -245,7 +245,7 @@ fun RestoreVaultScreen(onBack: () -> Unit) {
                     LockerTextField(
                         value = newPassword,
                         onValueChange = { newPassword = it },
-                        placeholder = "New vault password",
+                        placeholder = stringResource(R.string.loc_onboard_restore_new_password),
                         isSensitive = true,
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
@@ -254,7 +254,7 @@ fun RestoreVaultScreen(onBack: () -> Unit) {
                     LockerTextField(
                         value = confirmPassword,
                         onValueChange = { confirmPassword = it },
-                        placeholder = "Confirm new password",
+                        placeholder = stringResource(R.string.loc_onboard_restore_confirm_new_password),
                         isSensitive = true,
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
@@ -266,20 +266,18 @@ fun RestoreVaultScreen(onBack: () -> Unit) {
                             onCheckedChange = { applySecurityPreferences = it }
                         )
                         Text(
-                            "Also restore security & network settings",
+                            stringResource(R.string.loc_onboard_restore_security_settings),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     Text(
-                        "Off by default. Network access, automatic backup and lock policies stay " +
-                            "as they are on this device unless you opt in. Biometric unlock always " +
-                            "needs to be enrolled again here.",
+                        stringResource(R.string.loc_onboard_restore_settings_warning),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(Modifier.height(14.dp))
-                    PrimaryButton(text = "Restore vault", onClick = { restore() }, enabled = !busy)
+                    PrimaryButton(text = stringResource(R.string.loc_onboard_restore_action), onClick = { restore() }, enabled = !busy)
                 }
             }
 
@@ -292,7 +290,7 @@ fun RestoreVaultScreen(onBack: () -> Unit) {
                 )
             }
             Spacer(Modifier.height(12.dp))
-            TextButton(onClick = onBack, enabled = !busy) { Text("Back") }
+            TextButton(onClick = onBack, enabled = !busy) { Text(stringResource(R.string.loc_onboard_back)) }
         Spacer(Modifier.height(24.dp))
     }
 }

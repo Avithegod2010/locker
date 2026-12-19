@@ -41,6 +41,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -48,6 +49,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.documentfile.provider.DocumentFile
+import app.locker.vault.R
 import app.locker.vault.core.Formatting
 import app.locker.vault.core.TrialSafety
 import app.locker.vault.data.BackupItemChange
@@ -176,21 +178,21 @@ fun BackupScreen(onBack: () -> Unit) {
         app.preferences.setAutoBackupEnabled(true)
     }
 
-    SettingsScaffold(title = "Backup & restore", onBack = onBack) {
+    SettingsScaffold(title = stringResource(R.string.loc_backup_backup_restore), onBack = onBack) {
         Spacer(Modifier.height(8.dp))
         Text(
-            "Encrypted .locker archives, written only where you choose.",
+            stringResource(R.string.loc_backup_encrypted_locker_archives_written_only_where_you_choose),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(start = 6.dp)
         )
 
-        SettingsSectionTitle("Status")
+        SettingsSectionTitle(stringResource(R.string.loc_backup_status))
         SettingsGroup {
             SettingRow(
                 icon = Icons.Rounded.CheckCircle,
                 tint = BrandMint,
-                title = "Last successful backup",
+                title = stringResource(R.string.loc_backup_last_successful_backup),
                 subtitle = lastBackupLabel(settings.autoBackupLastAt),
                 value = if (settings.autoBackupLastSizeBytes > 0) {
                     Formatting.bytes(settings.autoBackupLastSizeBytes)
@@ -201,7 +203,7 @@ fun BackupScreen(onBack: () -> Unit) {
             SettingRow(
                 icon = Icons.Rounded.CheckCircle,
                 tint = BrandMint,
-                title = "Last full verification",
+                title = stringResource(R.string.loc_backup_last_full_verification),
                 subtitle = if (settings.autoBackupLastVerifiedAt <= 0) {
                     "None yet"
                 } else {
@@ -214,8 +216,8 @@ fun BackupScreen(onBack: () -> Unit) {
             SettingRow(
                 icon = Icons.Rounded.CloudOff,
                 tint = BrandBlue,
-                title = "Backup destination",
-                subtitle = "Automatic snapshots stay on this device.",
+                title = stringResource(R.string.loc_backup_backup_destination),
+                subtitle = stringResource(R.string.loc_backup_automatic_snapshots_stay_on_this_device),
                 value = if (settings.autoBackupTreeUri.isBlank()) "Not configured" else "Selected",
                 onClick = {}
             )
@@ -223,9 +225,9 @@ fun BackupScreen(onBack: () -> Unit) {
             SettingRow(
                 icon = Icons.Rounded.CheckCircle,
                 tint = BrandViolet,
-                title = "Verify any .locker backup",
-                subtitle = "Full read-only check: tags, checksum, records and files.",
-                value = "Run",
+                title = stringResource(R.string.loc_backup_verify_any_locker_backup),
+                subtitle = stringResource(R.string.loc_backup_full_read_only_check_tags_checksum_records_and_files),
+                value = stringResource(R.string.loc_backup_run),
                 onClick = {
                     app.session.beginExternalActivity()
                     verifyAnyLauncher.launch(arrayOf("*/*"))
@@ -237,7 +239,7 @@ fun BackupScreen(onBack: () -> Unit) {
             InfoBanner(
                 icon = Icons.Rounded.Warning,
                 tint = MaterialTheme.colorScheme.error,
-                title = "A backup needs attention",
+                title = stringResource(R.string.loc_backup_a_backup_needs_attention),
                 text = "Last automatic backup problem: ${settings.autoBackupLastError}. " +
                     "Keep a verified copy elsewhere before relying on it."
             )
@@ -247,19 +249,19 @@ fun BackupScreen(onBack: () -> Unit) {
             InfoBanner(
                 icon = Icons.Rounded.Warning,
                 tint = MaterialTheme.colorScheme.error,
-                title = "Sample-only vault",
+                title = stringResource(R.string.loc_backup_sample_only_vault),
                 text = TrialSafety.publicPasswordBackupWarning(true)
                     ?: "Set a personal password before backing up private data."
             )
         }
 
-        SettingsSectionTitle("Create a backup")
+        SettingsSectionTitle(stringResource(R.string.loc_backup_create_a_backup))
         SettingsGroup {
             SettingRow(
                 icon = Icons.Rounded.Archive,
                 tint = BrandBlue,
-                title = "Create encrypted backup",
-                subtitle = "Items, collections, profile, and every attached file.",
+                title = stringResource(R.string.loc_backup_create_encrypted_backup),
+                subtitle = stringResource(R.string.loc_backup_items_collections_profile_and_every_attached_file),
                 onClick = {
                     createPassword = ""
                     createConfirm = ""
@@ -268,12 +270,12 @@ fun BackupScreen(onBack: () -> Unit) {
             )
         }
 
-        SettingsSectionTitle("Automatic backups")
+        SettingsSectionTitle(stringResource(R.string.loc_backup_automatic_backups))
         SettingsGroup {
             SettingSwitchRow(
                 icon = Icons.Rounded.Archive,
                 tint = BrandBlue,
-                title = "Daily automatic backup",
+                title = stringResource(R.string.loc_backup_daily_automatic_backup),
                 subtitle = if (app.isDecoyActive) {
                     "Disabled inside the decoy vault."
                 } else {
@@ -294,8 +296,8 @@ fun BackupScreen(onBack: () -> Unit) {
             SettingRow(
                 icon = Icons.Rounded.CheckCircle,
                 tint = BrandMint,
-                title = "Backup folder",
-                subtitle = "Any folder, including Google Drive.",
+                title = stringResource(R.string.loc_backup_backup_folder),
+                subtitle = stringResource(R.string.loc_backup_any_folder_including_google_drive),
                 value = if (settings.autoBackupTreeUri.isBlank()) "Not chosen" else "Selected",
                 onClick = {
                     app.session.beginExternalActivity()
@@ -306,7 +308,7 @@ fun BackupScreen(onBack: () -> Unit) {
             SettingRow(
                 icon = Icons.Rounded.Restore,
                 tint = BrandViolet,
-                title = "Snapshots to keep",
+                title = stringResource(R.string.loc_backup_snapshots_to_keep),
                 subtitle = lastBackupLabel(settings.autoBackupLastAt),
                 value = "${settings.autoBackupKeep}",
                 onClick = { showKeep = true }
@@ -315,8 +317,8 @@ fun BackupScreen(onBack: () -> Unit) {
             SettingRow(
                 icon = Icons.Rounded.CheckCircle,
                 tint = BrandMint,
-                title = "Verify latest snapshot",
-                subtitle = "Decrypt the newest archive without touching the vault.",
+                title = stringResource(R.string.loc_backup_verify_latest_snapshot),
+                subtitle = stringResource(R.string.loc_backup_decrypt_the_newest_archive_without_touching_the_vault),
                 value = if (verifyingBackup) "Checking…" else "Run",
                 onClick = {
                     when {
@@ -341,9 +343,9 @@ fun BackupScreen(onBack: () -> Unit) {
             SettingRow(
                 icon = Icons.Rounded.Archive,
                 tint = BrandMint,
-                title = "Back up now",
-                subtitle = "Write one encrypted archive to the chosen folder.",
-                value = "Run",
+                title = stringResource(R.string.loc_backup_back_up_now),
+                subtitle = stringResource(R.string.loc_backup_write_one_encrypted_archive_to_the_chosen_folder),
+                value = stringResource(R.string.loc_backup_run),
                 onClick = {
                     if (settings.autoBackupTreeUri.isBlank()) {
                         app.session.beginExternalActivity()
@@ -363,7 +365,7 @@ fun BackupScreen(onBack: () -> Unit) {
 
         if (showCloudPassword) {
             BackupPasswordDialog(
-                title = "Backup password",
+                title = stringResource(R.string.loc_backup_backup_password),
                 description = "This password encrypts the archive. It is separate from your vault password and is required to restore it.",
                 password = cloudPassword,
                 confirm = cloudConfirm,
@@ -416,7 +418,7 @@ fun BackupScreen(onBack: () -> Unit) {
         if (showKeep) {
             AlertDialog(
                 onDismissRequest = { showKeep = false },
-                title = { Text("Snapshots to keep") },
+                title = { Text(stringResource(R.string.loc_backup_snapshots_to_keep)) },
                 text = {
                     Column {
                         listOf(3, 5, 10).forEach { count ->
@@ -442,7 +444,7 @@ fun BackupScreen(onBack: () -> Unit) {
                 },
                 confirmButton = {},
                 dismissButton = {
-                    TextButton(onClick = { showKeep = false }) { Text("Close") }
+                    TextButton(onClick = { showKeep = false }) { Text(stringResource(R.string.loc_backup_close)) }
                 }
             )
         }
@@ -452,11 +454,11 @@ fun BackupScreen(onBack: () -> Unit) {
                 onDismissRequest = { if (!verifyingBackup) showVerifyBackup = false },
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                 shape = RoundedCornerShape(28.dp),
-                title = { Text(if (verifyAnyUri != null) "Verify backup" else "Verify latest snapshot") },
+                title = { Text(if (verifyAnyUri != null) stringResource(R.string.loc_backup_verify_backup) else stringResource(R.string.loc_backup_verify_latest_snapshot)) },
                 text = {
                     Column {
                         Text(
-                            "Enter the backup password. Every record is decrypted and authenticated, the checksum is checked, and the vault is not modified.",
+                            stringResource(R.string.loc_backup_enter_the_backup_password_every_record_is_decrypted_and_auth),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -464,8 +466,8 @@ fun BackupScreen(onBack: () -> Unit) {
                         LockerTextField(
                             value = verifyBackupPassword,
                             onValueChange = { verifyBackupPassword = it },
-                            placeholder = "Backup password",
-                            label = "Password",
+                            placeholder = stringResource(R.string.loc_backup_backup_password),
+                            label = stringResource(R.string.loc_backup_password),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                             visualTransformation = PasswordVisualTransformation(),
                             isSensitive = true
@@ -535,25 +537,25 @@ fun BackupScreen(onBack: () -> Unit) {
                                 strokeWidth = 2.dp
                             )
                         } else {
-                            Text("Verify")
+                            Text(stringResource(R.string.loc_backup_verify))
                         }
                     }
                 },
                 dismissButton = {
                     TextButton(
                         onClick = { if (!verifyingBackup) showVerifyBackup = false }
-                    ) { Text("Cancel") }
+                    ) { Text(stringResource(R.string.loc_backup_cancel)) }
                 }
             )
         }
 
-        SettingsSectionTitle("Restore")
+        SettingsSectionTitle(stringResource(R.string.loc_backup_restore))
         SettingsGroup {
             SettingRow(
                 icon = Icons.Rounded.Restore,
                 tint = BrandViolet,
-                title = "Restore from a .locker file",
-                subtitle = "Preview the archive first, then merge or replace.",
+                title = stringResource(R.string.loc_backup_restore_from_a_locker_file),
+                subtitle = stringResource(R.string.loc_backup_preview_the_archive_first_then_merge_or_replace),
                 onClick = {
                     error = null
                     status = null
@@ -590,7 +592,7 @@ fun BackupScreen(onBack: () -> Unit) {
                     Spacer(Modifier.width(10.dp))
                     Column {
                         Text(
-                            "Restore complete",
+                            stringResource(R.string.loc_backup_restore_complete),
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -656,7 +658,7 @@ fun BackupScreen(onBack: () -> Unit) {
 
     if (showCreateDialog) {
         BackupPasswordDialog(
-            title = "Backup password",
+            title = stringResource(R.string.loc_backup_backup_password),
             description = "Use a long, unique password. You will need it to restore this file.",
             password = createPassword,
             confirm = createConfirm,
@@ -674,7 +676,7 @@ fun BackupScreen(onBack: () -> Unit) {
 
     if (showRestorePassword && restoreUri != null) {
         BackupPasswordDialog(
-            title = "Open backup",
+            title = stringResource(R.string.loc_backup_open_backup),
             description = "Enter the password used when this .locker file was created.",
             password = restorePassword,
             confirm = null,
@@ -795,7 +797,7 @@ private fun RestorePreviewCard(
     ) {
         Column(Modifier.padding(16.dp)) {
             Text(
-                "Backup preview",
+                stringResource(R.string.loc_backup_backup_preview),
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onSurface
             )
@@ -814,7 +816,7 @@ private fun RestorePreviewCard(
             Spacer(Modifier.height(12.dp))
             if (!backup.matchesCurrentVault) {
                 Text(
-                    "This backup belongs to a different vault and cannot be restored here.",
+                    stringResource(R.string.loc_backup_this_backup_belongs_to_a_different_vault_and_cannot_be_resto),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error
                 )
@@ -826,7 +828,7 @@ private fun RestorePreviewCard(
                 Spacer(Modifier.height(12.dp))
                 RestoreChangeHighlights(preview.diffFor(mode))
                 Spacer(Modifier.height(14.dp))
-                PrimaryButton(text = "Review and restore", onClick = onRestore)
+                PrimaryButton(text = stringResource(R.string.loc_backup_review_and_restore), onClick = onRestore)
             }
         }
     }
@@ -838,13 +840,13 @@ private fun RestoreChangeHighlights(diff: RestoreDiff) {
     Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
         ChangeLine(
             icon = Icons.Rounded.AddCircle,
-            label = "Added",
+            label = stringResource(R.string.loc_backup_added),
             items = diff.added,
             tint = BrandMint
         )
         ChangeLine(
             icon = Icons.Rounded.SwapHoriz,
-            label = "Replaced",
+            label = stringResource(R.string.loc_backup_replaced),
             items = diff.replaced,
             tint = BrandBlue
         )
@@ -866,7 +868,7 @@ private fun RestoreChangeHighlights(diff: RestoreDiff) {
         }
         if (!diff.hasChanges) {
             Text(
-                "This backup matches the current vault; no items will change.",
+                stringResource(R.string.loc_backup_this_backup_matches_the_current_vault_no_items_will_change),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -937,7 +939,7 @@ private fun RestoreReviewDialog(
                 contentDescription = null
             )
         },
-        title = { Text(if (destructive) "Replace this vault?" else "Review restore") },
+        title = { Text(if (destructive) stringResource(R.string.loc_backup_replace_this_vault) else stringResource(R.string.loc_backup_review_restore)) },
         text = {
             Column(
                 Modifier
@@ -945,17 +947,19 @@ private fun RestoreReviewDialog(
                     .verticalScroll(rememberScrollState())
             ) {
                 Text(
-                    "${diff.addedCount} added - ${diff.replacedCount} replaced - " +
-                        "${diff.removedCount} removed - ${diff.unchangedCount} unchanged",
+                    stringResource(
+                        R.string.loc_backup_review_counts,
+                        diff.addedCount, diff.replacedCount, diff.removedCount, diff.unchangedCount
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
                     if (destructive) {
-                        "Every current item and file will be deleted, then the backup will be written in its place. This cannot be undone. The archive checksum is verified again before anything is written."
+                        stringResource(R.string.loc_backup_review_replace_warning)
                     } else {
-                        "Current items are kept. Missing items are added and newer backup copies replace older ones. The archive checksum is verified again before anything is written."
+                        stringResource(R.string.loc_backup_review_merge_warning)
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = if (destructive) MaterialTheme.colorScheme.error
@@ -968,22 +972,21 @@ private fun RestoreReviewDialog(
                         onCheckedChange = onApplySecurityChange
                     )
                     Text(
-                        "Also restore security & network settings",
+                        stringResource(R.string.loc_backup_also_restore_security_network_settings),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 Text(
-                    "Off by default. This device keeps its own network, backup and lock " +
-                        "policies unless you opt in. Biometric unlock is never imported.",
+                    stringResource(R.string.loc_backup_off_by_default_this_device_keeps_its_own_network_backup_and),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                RestoreChangeSection("Added", diff.added, BrandMint, Icons.Rounded.AddCircle)
-                RestoreChangeSection("Replaced", diff.replaced, BrandBlue, Icons.Rounded.SwapHoriz)
+                RestoreChangeSection(stringResource(R.string.loc_backup_added), diff.added, BrandMint, Icons.Rounded.AddCircle)
+                RestoreChangeSection(stringResource(R.string.loc_backup_replaced), diff.replaced, BrandBlue, Icons.Rounded.SwapHoriz)
                 if (destructive) {
                     RestoreChangeSection(
-                        "Removed",
+                        stringResource(R.string.loc_backup_review_removed),
                         diff.removed,
                         MaterialTheme.colorScheme.error,
                         Icons.Rounded.RemoveCircle
@@ -994,14 +997,14 @@ private fun RestoreReviewDialog(
         confirmButton = {
             TextButton(onClick = onConfirm) {
                 Text(
-                    if (destructive) "Replace vault" else "Restore",
+                    stringResource(if (destructive) R.string.loc_backup_review_replace_vault else R.string.loc_backup_restore),
                     color = if (destructive) MaterialTheme.colorScheme.error
                     else MaterialTheme.colorScheme.primary
                 )
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.loc_backup_cancel)) }
         }
     )
 }
@@ -1031,7 +1034,7 @@ private fun RestoreChangeSection(
         }
         if (items.isEmpty()) {
             Text(
-                "None",
+                stringResource(R.string.loc_backup_none),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 24.dp, top = 4.dp)
@@ -1123,8 +1126,8 @@ private fun BackupPasswordDialog(
                 LockerTextField(
                     value = password,
                     onValueChange = onPassword,
-                    placeholder = "At least 10 characters",
-                    label = "Password",
+                    placeholder = stringResource(R.string.loc_backup_at_least_10_characters),
+                    label = stringResource(R.string.loc_backup_password),
                     required = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     visualTransformation = PasswordVisualTransformation(),
@@ -1135,8 +1138,8 @@ private fun BackupPasswordDialog(
                     LockerTextField(
                         value = confirm,
                         onValueChange = onConfirm,
-                        placeholder = "Repeat the password",
-                        label = "Confirm",
+                        placeholder = stringResource(R.string.loc_backup_repeat_the_password),
+                        label = stringResource(R.string.loc_backup_confirm),
                         required = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         visualTransformation = PasswordVisualTransformation(),
@@ -1154,10 +1157,10 @@ private fun BackupPasswordDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onContinue, enabled = valid) { Text("Continue") }
+            TextButton(onClick = onContinue, enabled = valid) { Text(stringResource(R.string.loc_backup_continue)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.loc_backup_cancel)) }
         }
     )
 }

@@ -1,0 +1,28 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="loc_lock_locked">COFRE BLOQUEADO</string>
+    <string name="loc_lock_welcome">Boas-vindas de volta</string>
+    <string name="loc_lock_subtitle">Desbloqueie seu cofre privado</string>
+    <string name="loc_lock_password_prompt">Digite a senha do cofre</string>
+    <string name="loc_lock_hide_password">Ocultar senha</string>
+    <string name="loc_lock_show_password">Mostrar senha</string>
+    <string name="loc_lock_unlock_vault">Desbloquear cofre</string>
+    <string name="loc_lock_biometrics">Usar biometria</string>
+    <string name="loc_lock_recovery_key">Usar chave de recuperação</string>
+    <string name="loc_lock_privacy">AES-256-GCM · Armazenamento local por padrão</string>
+    <string name="loc_lock_recovery_description">Digite a chave de recuperação que você guardou quando criou o cofre.</string>
+    <string name="loc_lock_unlock">Desbloquear</string>
+    <string name="loc_lock_cancel">Cancelar</string>
+    <string name="loc_lock_incorrect_password">Senha incorreta. Tente novamente.</string>
+    <string name="loc_lock_incorrect_recovery_key">Essa chave de recuperação não corresponde a este cofre.</string>
+    <string name="loc_lock_locked_during_unlock">O cofre foi bloqueado durante o desbloqueio. Tente novamente.</string>
+    <string name="loc_lock_biometric_start_error">Não foi possível iniciar o desbloqueio por biometria. Use sua senha.</string>
+    <string name="loc_lock_recovery_key_mismatch">Essa chave não corresponde a este cofre.</string>
+    <string name="loc_lock_trial">Cofre temporário · %1$s</string>
+    <string name="loc_lock_auto_immediate">Bloqueia automaticamente na hora</string>
+    <string name="loc_lock_auto_30_seconds">Bloqueia automaticamente após 30 segundos</string>
+    <string name="loc_lock_auto_1_minute">Bloqueia automaticamente após 1 minuto</string>
+    <string name="loc_lock_auto_5_minutes">Bloqueia automaticamente após 5 minutos</string>
+    <string name="loc_lock_auto_15_minutes">Bloqueia automaticamente após 15 minutos</string>
+    <string name="loc_lock_auto_seconds">Bloqueia automaticamente após %1$d s</string>
+</resources>

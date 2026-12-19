@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="loc_language_title">Idioma</string>
+    <string name="loc_language_per_app">Escolha o idioma do Locker nas configurações do Android.</string>
+    <string name="loc_language_system">O Locker segue o idioma do celular. Abra as configurações de idioma do Android.</string>
+    <string name="loc_language_unavailable">Não foi possível abrir as configurações de idioma neste dispositivo.</string>
+</resources>

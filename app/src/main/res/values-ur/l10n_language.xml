@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="loc_language_title">زبان</string>
+    <string name="loc_language_per_app">Android کی ترتیبات میں Locker کی زبان منتخب کریں۔</string>
+    <string name="loc_language_system">Locker آپ کے فون کی زبان استعمال کرتا ہے۔ Android کی زبان کی ترتیبات کھولیں۔</string>
+    <string name="loc_language_unavailable">اس ڈیوائس پر زبان کی ترتیبات نہیں کھل سکیں۔</string>
+</resources>

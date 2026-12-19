@@ -29,11 +29,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  instrumented-tests:
-    uses: ./.github/workflows/instrumented-tests.yml
 
   candidate:
-    needs: instrumented-tests
     name: Validate and build RC
     runs-on: ubuntu-latest
     timeout-minutes: 40

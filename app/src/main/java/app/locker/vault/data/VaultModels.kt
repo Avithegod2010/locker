@@ -63,6 +63,8 @@ data class VaultItem(
     /** Extra media facts kept encrypted with the item: camera, exposure, GPS and codec. */
     val mediaDetails: Map<String, String> = emptyMap(),
     val wrappedFileKey: String? = null,
+    /** Fresh blob name after a media replacement; blank keeps the historical item-id name. */
+    val blobId: String = "",
     val hasThumbnail: Boolean = false,
     val contentHash: String = "",
     val favorite: Boolean = false,
@@ -145,6 +147,8 @@ data class LegacyContact(
     val notes: String,
     /** Base64 JPEG chosen by the person. Encrypted with the rest of the contact. */
     val avatarBase64: String? = null,
+    /** Optional destination collection for imported contacts. Absent in older payloads. */
+    val collectionId: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis()
 )

@@ -223,6 +223,7 @@ fun AudioDetail(item: VaultItem) {
                             if (durationMs > 0) seekToFraction(offset.x / size.width.toFloat())
                         }
                     ) { change, _ ->
+                        change.consume()
                         if (durationMs > 0) {
                             seekToFraction(change.position.x / size.width.toFloat())
                         }

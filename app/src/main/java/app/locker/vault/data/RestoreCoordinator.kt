@@ -419,9 +419,12 @@ class RestoreCoordinator(
                         error("Invalid record id in backup")
                     }
                     when (record.type) {
-                            BackupArchive.TYPE_ITEM -> items += decodeItem(
-                                record.id,
-                                reader.readBytes(BackupArchive.MAX_METADATA)
+                            BackupArchive.TYPE_ITEM -> items += ItemStorage.normalizeForRestore(
+                                decodeItem(
+                                    record.id,
+                                    reader.readBytes(BackupArchive.MAX_METADATA)
+                                ),
+                                header.masterKey
                             )
                             BackupArchive.TYPE_COLLECTION -> collections += decodeName(
                                 record.id,
@@ -565,6 +568,13 @@ class RestoreCoordinator(
             if (merge) db.readItems() else emptyList(), extracted.items, merge
         )
         val filesRestored = stageSelectedBlobs(selected, extracted.masterKey)
+        // Live winning rows are copied to canonical item-id filenames below, so clear any
+        // replacement blob pointer before writing those rows to the restored database.
+        val normalizedSelected = selected.map { choice ->
+            if (choice.source == RestoreItemSource.LIVE) {
+                choice.copy(row = ItemStorage.normalizeForRestore(choice.row, extracted.masterKey))
+            } else choice
+        }
         val profile = selectRestoreProfile(extracted.profile, if (merge) db.readProfile() else null, merge)
         val finalCollections = if (kind == RestoreKind.SAME_VAULT_REPLACE) {
             extracted.collections
@@ -580,7 +590,7 @@ class RestoreCoordinator(
         context.deleteDatabase(stagingDbName)
         val stagingDb = VaultDb(context, stagingDbName)
         try {
-            selected.forEach { stagingDb.insertItemRow(it.row) }
+            normalizedSelected.forEach { stagingDb.insertItemRow(it.row) }
             finalCollections.forEach(stagingDb::insertCollectionRow)
             finalLegacy.forEach(stagingDb::insertLegacyRow)
             profile?.let(stagingDb::saveProfile)
@@ -639,8 +649,8 @@ class RestoreCoordinator(
                 val name = "${safeId(row.id)}.$suffix"
                 val sourceFile = when {
                     source == RestoreItemSource.ARCHIVE -> File(stagedFiles, name)
-                    thumbnail -> files.rawThumbnail(row.id)
-                    else -> files.rawFile(row.id)
+                    thumbnail -> files.rawThumbnail(row.id, item.blobId)
+                    else -> files.rawFile(row.id, item.blobId)
                 }
                 stageValidatedBlob(sourceFile, File(newFiles, name), masterKey, item, thumbnail)
             }

@@ -6,3 +6,7 @@
 17de59d54f4b052939efae967d0ce90a0e8a4ab2:app/src/main/java/app/locker/vault/ui/screens/home/HomeScreen.kt:generic-api-key:1665
 # Public trial password printed in a committed uiautomator UI dump (t3 checkpoint).
 101dabbb1c33e7550004fcc43d87faab51f696da:ui.xml:generic-api-key:1
+# Synthetic UUID test fixture in PR #25's RestorePreservationTest (freshKeyAttempt).
+bb5b5720d1e3f62c968587c82805b9d9492091fb:app/src/test/java/app/locker/vault/RestorePreservationTest.kt:generic-api-key:156
+# Working-tree scan of the same synthetic fixture (no commit prefix in dir mode).
+app/src/test/java/app/locker/vault/RestorePreservationTest.kt:generic-api-key:156

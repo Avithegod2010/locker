@@ -5,7 +5,7 @@ import java.util.Locale
 /**
  * Strict website-to-app association checks used before an autofill dataset may be offered.
  *
- * Locker is fully offline: there is no network permission and no asset-links style verification
+ * Locker's network access is off by default; there is no asset-links style verification
  * step, so the device cannot prove that an arbitrary app owns a web domain. A saved website is
  * therefore trusted only when it is *exactly* the requesting package name, or when its reversed
  * DNS labels are exactly the package name. [matches] deliberately has no automatic parent-domain

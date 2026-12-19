@@ -51,6 +51,7 @@ import app.locker.vault.ui.screens.settings.TagManagerScreen
 import app.locker.vault.ui.screens.settings.ThemeEditorScreen
 import app.locker.vault.ui.screens.settings.UpdaterScreen
 import app.locker.vault.ui.screens.trash.TrashScreen
+import app.locker.vault.ui.screens.viewer.DocumentViewerScreen
 import app.locker.vault.ui.screens.viewer.PhotoViewerScreen
 import app.locker.vault.ui.screens.viewer.PdfViewerScreen
 import app.locker.vault.ui.screens.viewer.SlideshowScreen
@@ -97,7 +98,8 @@ fun LockerNavHost() {
                 onOpenCollection = { childId -> navController.navigate("collection/$childId") },
                 onAdd = { kind ->
                     addDestination(kind, id)?.let { route -> navController.navigate(route) }
-                }
+                },
+                onOpenContacts = { navController.navigate(Routes.LEGACY) }
             )
         }
         composable(Routes.TAGS) {
@@ -358,10 +360,25 @@ fun LockerNavHost() {
                 onViewPhoto = { navController.navigate(Routes.viewer(it.id)) },
                 onViewVideo = { navController.navigate(Routes.video(it.id)) },
                 onViewPdf = { navController.navigate(Routes.pdf(it.id)) },
+                onViewDocument = { navController.navigate(Routes.document(it.id)) },
                 onEditImage = { navController.navigate(Routes.editImage(it.id)) },
                 onRedactPhoto = { navController.navigate(Routes.redact(it.id)) },
                 onTransferQr = { navController.navigate(Routes.transferQr(it.id)) },
-                onOpenAttachment = { navController.navigate(Routes.item(it.id)) }
+                onOpenAttachment = { navController.navigate(Routes.item(it.id)) },
+                onNavigateItem = { target ->
+                    navController.navigate(Routes.item(target.id)) {
+                        popUpTo(Routes.ITEM) { inclusive = true }
+                    }
+                }
+            )
+        }
+        composable(
+            route = Routes.DOCUMENT,
+            arguments = listOf(navArgument("id") { type = NavType.StringType })
+        ) { entry ->
+            DocumentViewerScreen(
+                itemId = entry.arguments?.getString("id").orEmpty(),
+                onBack = { navController.popBackStack() }
             )
         }
         composable(

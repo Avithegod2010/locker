@@ -34,7 +34,14 @@ permissions:
   contents: write
 
 jobs:
+  instrumented-tests:
+    uses: ./.github/workflows/instrumented-tests.yml
+
   build:
+    needs: instrumented-tests
+    # Production signing secrets and contents: write require approval in the
+    # repository's "release" environment with required reviewers configured.
+    environment: release
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -181,3 +188,10 @@ jobs:
           else
             gh release create "$GITHUB_REF_NAME" "$APK" --verify-tag --title "Locker $VERSION" --notes-file notes.md
           fi
+
+  artifact-scan:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    uses: ./.github/workflows/release-artifact-scan.yml
+    with:
+      tag: ${{ github.ref_name }}

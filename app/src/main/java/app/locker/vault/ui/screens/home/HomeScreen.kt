@@ -1388,7 +1388,7 @@ private fun PrivacySheet(onDismiss: () -> Unit) {
             }
             Spacer(Modifier.height(16.dp))
             Text(
-                "Locker never talks to the internet. There is no account, no sync, no analytics, and no cloud copy of your data.",
+                "Network access is off by default. Only update checks and backups you start can use it; there is no account, no sync, no analytics, and no cloud copy of your data.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 lineHeight = 21.sp
@@ -1398,7 +1398,7 @@ private fun PrivacySheet(onDismiss: () -> Unit) {
             SecurityLine("Argon2id", "Your password becomes a key with 96 MB of memory-hard hashing.")
             SecurityLine("Per-file keys", "Each file gets its own random key, wrapped by your vault key.")
             SecurityLine("Android Keystore", "Biometric unlock uses a hardware-backed, auth-required key.")
-            SecurityLine("No network permission", "The app literally cannot open a network connection.")
+            SecurityLine("Network off by default", "Update checks and backups you start are the only features that use the network.")
             Spacer(Modifier.height(12.dp))
             Text(
                 "Your password and recovery key are never stored. If you lose both, nobody can recover the vault.",
@@ -1890,8 +1890,8 @@ private fun TrialTourCard(onDone: () -> Unit) {
     var step by rememberSaveable { mutableIntStateOf(0) }
     val steps = listOf(
         "Everything stays on this phone" to
-            "Items are encrypted before they touch the disk. Locker has no internet permission, " +
-            "no account, and no sync.",
+            "Items are encrypted before they touch the disk. Network access is off by default, " +
+            "with no account and no sync.",
         "The samples are marked" to
             "Every example item carries a Sample tag. Open one, edit it, or delete it — nothing " +
             "here is real, and nothing leaves the vault.",

@@ -11,13 +11,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -76,7 +74,6 @@ fun ImportNotesContent() {
     var errors by remember { mutableStateOf<List<String>>(emptyList()) }
     var selectedNames by remember { mutableStateOf<List<String>>(emptyList()) }
     var selectedCollectionId by remember { mutableStateOf<String?>(null) }
-    var showNewFolder by remember { mutableStateOf(false) }
     var skipDuplicates by remember { mutableStateOf(true) }
     var parsing by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
@@ -204,35 +201,11 @@ fun ImportNotesContent() {
                 )
             }
 
-            SettingsSectionTitle("Destination folder")
-            SettingsGroup {
-                Column(Modifier.padding(14.dp)) {
-                    FolderChip(
-                        label = "No folder",
-                        selected = selectedCollectionId == null,
-                        onClick = { selectedCollectionId = null }
-                    )
-                    collections.forEach { collection ->
-                        Spacer(Modifier.height(6.dp))
-                        FolderChip(
-                            label = collection.name,
-                            selected = selectedCollectionId == collection.id,
-                            onClick = { selectedCollectionId = collection.id }
-                        )
-                    }
-                    TextButton(onClick = { showNewFolder = true }, enabled = !importing) {
-                        Text(stringResource(R.string.notes_import_new_folder))
-                    }
-                    if (collections.isEmpty()) {
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            "No folders yet. Notes will be saved without one.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
+            ImportDestinationSection(
+                collections = collections,
+                selectedCollectionId = selectedCollectionId,
+                onSelect = { selectedCollectionId = it }
+            )
 
             Spacer(Modifier.height(18.dp))
             PrimaryButton(
@@ -246,6 +219,7 @@ fun ImportNotesContent() {
                     scope.launch {
                         var imported = 0
                         var skipped = 0
+                        var failed = 0
                         candidates.forEach { note ->
                             val isDuplicate = NoteImport.importPreviewKey(note.title, note.body) in existingKeys
                             if (ignoreDuplicates && isDuplicate) {
@@ -258,11 +232,12 @@ fun ImportNotesContent() {
                                 body = note.body,
                                 collectionIds = listOfNotNull(destination)
                             )
-                            if (created.isSuccess) imported++ else skipped++
+                            if (created.isSuccess) imported++ else failed++
                         }
                         importing = false
                         result = "Imported $imported note${if (imported == 1) "" else "s"}" +
-                            if (skipped > 0) " · skipped $skipped" else ""
+                            (if (skipped > 0) " · skipped $skipped" else "") +
+                            (if (failed > 0) " · $failed failed" else "")
                     }
                 }
             )
@@ -287,35 +262,6 @@ fun ImportNotesContent() {
             )
         }
         Spacer(Modifier.height(30.dp))
-    }
-    if (showNewFolder) {
-        NewCollectionDialog(
-            onDismiss = { showNewFolder = false },
-            onCreated = { id ->
-                selectedCollectionId = id
-                showNewFolder = false
-            }
-        )
-    }
-}
-
-@Composable
-private fun FolderChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    val isSelected = selected
-    Surface(
-        onClick = onClick,
-        modifier = Modifier.semantics { this.selected = isSelected },
-        shape = RoundedCornerShape(50),
-        color = if (selected) MaterialTheme.colorScheme.primaryContainer
-        else MaterialTheme.colorScheme.surfaceContainerHigh
-    ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.labelLarge,
-            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
-            else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-        )
     }
 }
 

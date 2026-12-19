@@ -147,7 +147,12 @@ class VaultRepository(
         }
     }
 
-    /** Replaces an item's encrypted body in place (video trimming). */
+    /**
+     * Replaces an item's encrypted body (video trimming, metadata stripping). The new
+     * ciphertext is staged under a fresh blob id, the database pointer is committed, and only
+     * then is the old blob removed. A failure before the commit leaves the original blob and
+     * its database row fully intact.
+     */
     suspend fun replaceMediaFile(itemId: String, uri: Uri): Result<VaultItem> = runCatching {
         withContext(Dispatchers.IO) {
             val key = session.requireMasterKey()
@@ -156,37 +161,54 @@ class VaultRepository(
                     val row = db.readItems().firstOrNull { it.id == itemId }
                         ?: error("Item no longer exists")
                     val current = decodeItem(row, key) ?: error("Could not read the item")
-                    val info = files.describe(uri)
-                    val imported = files.importFile(
-                        uri = uri,
-                        itemId = itemId,
-                        mimeType = info.mimeType,
-                        masterKey = key,
-                        generateThumbnail = info.mimeType.startsWith("image/") ||
-                            info.mimeType.startsWith("video/")
-                    )
-                    val updated = current.copy(
-                        type = if (info.mimeType.startsWith("video/")) {
-                            VaultType.VIDEO
-                        } else {
-                            current.type
+                    val oldStorageId = ItemStorage.storageId(current.id, current.blobId)
+                    val newBlobId = UUID.randomUUID().toString()
+                    var updated: VaultItem? = null
+                    val committed = BlobReplacement.commit(
+                        stage = {
+                            val info = files.describe(uri)
+                            val imported = files.importFile(
+                                uri = uri,
+                                itemId = itemId,
+                                mimeType = info.mimeType,
+                                masterKey = key,
+                                generateThumbnail = info.mimeType.startsWith("image/") ||
+                                    info.mimeType.startsWith("video/"),
+                                blobId = newBlobId
+                            )
+                            updated = current.copy(
+                                type = if (info.mimeType.startsWith("video/")) {
+                                    VaultType.VIDEO
+                                } else {
+                                    current.type
+                                },
+                                fileName = info.displayName,
+                                mimeType = info.mimeType,
+                                sizeBytes = imported.sizeBytes,
+                                takenAt = imported.takenAt,
+                                width = imported.width,
+                                height = imported.height,
+                                durationMs = imported.durationMs,
+                                mediaDetails = imported.details,
+                                wrappedFileKey = imported.wrappedFileKey,
+                                blobId = newBlobId,
+                                hasThumbnail = imported.hasThumbnail,
+                                contentHash = imported.contentHash,
+                                updatedAt = System.currentTimeMillis()
+                            )
                         },
-                        fileName = info.displayName,
-                        mimeType = info.mimeType,
-                        sizeBytes = imported.sizeBytes,
-                        takenAt = imported.takenAt,
-                        width = imported.width,
-                        height = imported.height,
-                        durationMs = imported.durationMs,
-                        mediaDetails = imported.details,
-                        wrappedFileKey = imported.wrappedFileKey,
-                        hasThumbnail = imported.hasThumbnail,
-                        contentHash = imported.contentHash,
-                        updatedAt = System.currentTimeMillis()
+                        commit = {
+                            val value = updated ?: error("The replacement file was not prepared")
+                            upsertItemLocked(key, value)
+                            value
+                        },
+                        cleanupStaged = { files.deleteBlobFiles(newBlobId) },
+                        deleteOld = { files.deleteItemFiles(itemId, oldStorageId) }
                     )
-                    upsertItemLocked(key, updated)
+                    // The pointer is committed before this refresh. If reload throws, the new
+                    // blob must stay: it is now the live body.
                     reload(key)
-                    updated
+                    committed
                 }
             } finally {
                 Crypto.wipe(key)
@@ -420,6 +442,7 @@ class VaultRepository(
                         id = id,
                         title = title.trim().ifBlank { "${source.title} (copy)" },
                         wrappedFileKey = copied.wrappedFileKey,
+                        blobId = "",
                         hasThumbnail = copied.hasThumbnail,
                         favorite = false,
                         archivedAt = null,
@@ -465,12 +488,12 @@ class VaultRepository(
             val key = session.requireMasterKey()
             try {
                 writeMutex.withLock {
+                    val all = allDecodedLocked(key)
+                    val roots = items.map { it.id }
+                    val ids = roots.toSet() + VaultTree.descendants(all.values, roots)
                     val now = System.currentTimeMillis()
-                    items.forEach { item ->
-                        db.setItemDeleted(item.id, now)
-                        childrenOf(item.id).forEach { child ->
-                            db.setItemDeleted(child.id, now)
-                        }
+                    db.transaction {
+                        ids.forEach { id -> db.setItemDeleted(id, now) }
                     }
                     reload(key)
                 }
@@ -494,15 +517,18 @@ class VaultRepository(
         withContext(Dispatchers.IO) {
             val key = session.requireMasterKey()
             try {
+                var deletedIds: Set<String> = setOf(item.id)
                 writeMutex.withLock {
+                    val all = allDecodedLocked(key)
+                    deletedIds = setOf(item.id) +
+                        VaultTree.descendants(all.values, listOf(item.id))
                     val now = System.currentTimeMillis()
-                    db.setItemDeleted(item.id, now)
-                    childrenOf(item.id).forEach { child ->
-                        db.setItemDeleted(child.id, now)
+                    db.transaction {
+                        deletedIds.forEach { id -> db.setItemDeleted(id, now) }
                     }
                     reload(key)
                 }
-                files.clearShareCacheFor(item.id)
+                deletedIds.forEach { files.clearShareCacheFor(it) }
             } finally {
                 Crypto.wipe(key)
             }
@@ -527,10 +553,11 @@ class VaultRepository(
             if (current.deletedAt == null) return@withCurrentWrite
             // Restrict the operation to currently deleted rows. Previously
             // visible descendants may have moved before the restore was queued.
-            val children = rows.asSequence().filter { it.deletedAt != null && it.id != current.id }
+            val deleted = rows.asSequence().filter { it.deletedAt != null && it.id != current.id }
                 .map { decodeItem(it, key) ?: error("Could not read a deleted item") }
-                .filter { it.parentId == current.id }
                 .toList()
+            val descendantIds = VaultTree.descendants(deleted, listOf(current.id))
+            val children = deleted.filter { it.id in descendantIds }
             val now = System.currentTimeMillis()
             guardedTransaction(canCommit) {
                 (listOf(current) + children).forEach { existing ->
@@ -549,12 +576,24 @@ class VaultRepository(
             val key = session.requireMasterKey()
             try {
                 writeMutex.withLock {
-                    childrenOf(item.id).forEach { child ->
-                        files.deleteItemFiles(child.id)
-                        db.deleteItem(child.id)
+                    val rows = db.readItems().associateBy { it.id }
+                    val all = allDecodedLocked(key)
+                    val ids = setOf(item.id) +
+                        VaultTree.descendants(all.values, listOf(item.id))
+                    val storageIds = ids.associateWith { id ->
+                        rows[id]?.let { ItemStorage.storageIdOf(it, key) }
+                            ?: if (id == item.id) {
+                                ItemStorage.storageId(item.id, item.blobId)
+                            } else {
+                                id
+                            }
                     }
-                    files.deleteItemFiles(item.id)
-                    db.deleteItem(item.id)
+                    db.transaction {
+                        ids.forEach { id -> db.deleteItem(id) }
+                    }
+                    ids.forEach { id ->
+                        files.deleteItemFiles(id, storageIds[id] ?: id)
+                    }
                     reload(key)
                 }
             } finally {
@@ -563,15 +602,20 @@ class VaultRepository(
         }
     }
 
-    suspend fun emptyTrash(): Result<Int> = runCatching {
+    /** Permanently removes exactly the listed trashed ids (never hidden/not-yet-shown rows). */
+    suspend fun emptyTrash(ids: Collection<String>): Result<Int> = runCatching {
         withContext(Dispatchers.IO) {
             val key = session.requireMasterKey()
             try {
                 writeMutex.withLock {
-                    val rows = db.readItems().filter { it.deletedAt != null }
-                    rows.forEach {
-                        files.deleteItemFiles(it.id)
-                        db.deleteItem(it.id)
+                    val wanted = ids.toSet()
+                    val rows = db.readItems().filter { it.id in wanted && it.deletedAt != null }
+                    val storageIds = rows.associate { it.id to ItemStorage.storageIdOf(it, key) }
+                    db.transaction {
+                        rows.forEach { db.deleteItem(it.id) }
+                    }
+                    rows.forEach { row ->
+                        files.deleteItemFiles(row.id, storageIds[row.id] ?: row.id)
                     }
                     reload(key)
                     rows.size
@@ -589,13 +633,27 @@ class VaultRepository(
             try {
                 writeMutex.withLock {
                     val cutoff = System.currentTimeMillis() - retentionDays * 24L * 60 * 60 * 1000
-                    val expired = db.readItems().filter { (it.deletedAt ?: Long.MAX_VALUE) < cutoff }
-                    expired.forEach {
-                        files.deleteItemFiles(it.id)
-                        db.deleteItem(it.id)
+                    val rows = db.readItems()
+                    val expiredIds = rows
+                        .filter { (it.deletedAt ?: Long.MAX_VALUE) < cutoff }
+                        .map { it.id }
+                    if (expiredIds.isEmpty()) return@withLock 0
+                    val all = allDecodedLocked(key)
+                    val ids = expiredIds.toSet() +
+                        VaultTree.descendants(all.values, expiredIds)
+                    val rowsById = rows.associateBy { it.id }
+                    val targets = ids.mapNotNull { rowsById[it] }
+                    val storageIds = targets.associate {
+                        it.id to ItemStorage.storageIdOf(it, key)
                     }
-                    if (expired.isNotEmpty()) reload(key)
-                    expired.size
+                    db.transaction {
+                        targets.forEach { db.deleteItem(it.id) }
+                    }
+                    targets.forEach { row ->
+                        files.deleteItemFiles(row.id, storageIds[row.id] ?: row.id)
+                    }
+                    reload(key)
+                    targets.size
                 }
             } finally {
                 Crypto.wipe(key)
@@ -833,6 +891,19 @@ class VaultRepository(
                             )
                         }
                     }
+                    // Imported contacts may point at this collection; clear the link so no
+                    // dangling collection id survives inside their encrypted payload.
+                    _legacyContacts.value.forEach { contact ->
+                        if (contact.collectionId == collectionId) {
+                            upsertLegacyLocked(
+                                key,
+                                contact.copy(
+                                    collectionId = null,
+                                    updatedAt = System.currentTimeMillis()
+                                )
+                            )
+                        }
+                    }
                     db.deleteCollection(collectionId)
                     // Nested collections must not disappear with their parent.
                     val removed = _collections.value.firstOrNull { it.id == collectionId }
@@ -864,7 +935,8 @@ class VaultRepository(
         relationship: String,
         contact: String,
         notes: String,
-        avatarBase64: String? = null
+        avatarBase64: String? = null,
+        collectionId: String? = null
     ): Result<LegacyContact> = runCatching {
         withContext(Dispatchers.IO) {
             val key = session.requireMasterKey()
@@ -877,6 +949,7 @@ class VaultRepository(
                     contact = contact.trim(),
                     notes = notes.trim(),
                     avatarBase64 = avatarBase64?.takeIf { it.isNotBlank() },
+                    collectionId = collectionId?.takeIf { it.isNotBlank() },
                     createdAt = now,
                     updatedAt = now
                 )
@@ -1050,6 +1123,22 @@ class VaultRepository(
         .filter { it.label.isNotBlank() }
         .distinctBy { it.label.lowercase() }
         .take(100)
+
+    private fun nextUpdatedAt(current: VaultItem): Long =
+        maxOf(System.currentTimeMillis(), current.updatedAt + 1)
+
+    private fun activeItemLocked(key: ByteArray, id: String): VaultItem {
+        val row = db.readItems().firstOrNull { it.id == id }
+            ?: error("Item no longer exists")
+        val current = decodeItem(row, key) ?: error("Could not read the item")
+        check(current.deletedAt == null) { "This item is in Trash" }
+        return current
+    }
+
+    private fun allDecodedLocked(key: ByteArray): Map<String, VaultItem> =
+        db.readItems().mapNotNull { row ->
+            decodeItem(row, key)?.let { item -> item.id to item }
+        }.toMap()
 
     private fun reload(key: ByteArray) {
         // An in-flight write may finish after the vault locks. Never repopulate the
@@ -1334,6 +1423,7 @@ class VaultRepository(
                     }
                 } ?: emptyMap(),
                 wrappedFileKey = json.optString("fileKey").takeIf { it.isNotBlank() },
+                blobId = ItemStorage.normalizeBlobId(json.optString("blobId")),
                 hasThumbnail = json.optBoolean("hasThumbnail", false),
                 contentHash = json.optString("contentHash"),
                 favorite = json.optBoolean("favorite", false),
@@ -1384,6 +1474,7 @@ class VaultRepository(
                 contact = json.optString("contact"),
                 notes = json.optString("notes"),
                 avatarBase64 = json.optString("avatar", "").takeIf { it.isNotBlank() },
+                collectionId = json.optString("collectionId", "").takeIf { it.isNotBlank() },
                 createdAt = row.createdAt,
                 updatedAt = row.updatedAt
             )
@@ -1416,6 +1507,7 @@ class VaultRepository(
                 }
             )
             .put("fileKey", item.wrappedFileKey ?: "")
+            .put("blobId", item.blobId)
             .put("hasThumbnail", item.hasThumbnail)
             .put("contentHash", item.contentHash)
             .put("favorite", item.favorite)
@@ -1501,6 +1593,7 @@ class VaultRepository(
             .put("contact", entry.contact)
             .put("notes", entry.notes)
         entry.avatarBase64?.let { json.put("avatar", it) }
+        entry.collectionId?.takeIf { it.isNotBlank() }?.let { json.put("collectionId", it) }
         return json.toString().toByteArray(Charsets.UTF_8)
     }
 

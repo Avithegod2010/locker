@@ -220,7 +220,7 @@ fun BackupScreen(onBack: () -> Unit) {
                 icon = Icons.Rounded.CloudOff,
                 tint = BrandBlue,
                 title = "Backup destination",
-                subtitle = "Automatic snapshots stay on this device.",
+                subtitle = "Automatic snapshots go to the selected folder.",
                 value = if (settings.autoBackupTreeUri.isBlank()) "Not configured" else "Selected",
                 onClick = {}
             )
@@ -363,7 +363,7 @@ fun BackupScreen(onBack: () -> Unit) {
         }
         Spacer(Modifier.height(10.dp))
         WhyNote(
-            "Daily snapshots run after you unlock with your password, and older ones beyond the keep limit are removed. The folder can be local or Google Drive; the provider only ever sees encrypted bytes because Android's system picker writes the file, and no cloud account is connected inside Locker."
+            "Daily snapshots run after you unlock with your password, and older ones beyond the keep limit are removed. The folder can be local or Google Drive; the provider only ever sees encrypted bytes because Android's system picker writes the file, and no cloud account is connected inside Locker. Free space can't be checked for arbitrary folder providers, so Locker verifies each snapshot and removes incomplete files if the write fails."
         )
 
         if (showCloudPassword) {

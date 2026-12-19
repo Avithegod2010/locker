@@ -840,12 +840,15 @@ private fun GalleryTile(
                 role = Role.Button, onClick = onClick, onLongClick = onLongClick
             )
             .semantics {
-                if (!locked) contentDescription = item.title
+                if (!locked) {
+                    contentDescription = if (blurred) "Blurred preview of ${item.title}" else item.title
+                }
                 if (selectionMode) this.selected = isSelected
             }
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
     ) {
-        if (bitmap != null) {
+        val canBlur = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+        if (bitmap != null && (!blurred || canBlur)) {
             Image(
                 bitmap = bitmap.asImageBitmap(),
                 contentDescription = null,
@@ -857,8 +860,12 @@ private fun GalleryTile(
         } else {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Icon(
-                    if (item.isVideo) Icons.Rounded.PlayArrow else Icons.Rounded.Image,
-                    contentDescription = null,
+                    when {
+                        blurred -> Icons.Rounded.VisibilityOff
+                        item.isVideo -> Icons.Rounded.PlayArrow
+                        else -> Icons.Rounded.Image
+                    },
+                    contentDescription = if (blurred) "Preview hidden" else null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
                 )
             }

@@ -17,11 +17,9 @@ fun decodeSampledBitmap(
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
 
     var sample = 1
-    val largest = maxOf(bounds.outWidth, bounds.outHeight)
-    while (largest / (sample * 2) >= maxWidth || largest / (sample * 2) >= maxHeight) {
-        sample *= 2
-    }
-    if (largest / sample > maxOf(maxWidth, maxHeight) * 2) {
+    // Choose the smallest power-of-two sample that keeps BOTH dimensions within the cap.
+    // The old largest-dimension check could leave one side near twice the requested cap.
+    while (bounds.outWidth / sample > maxWidth || bounds.outHeight / sample > maxHeight) {
         sample *= 2
     }
 

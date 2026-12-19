@@ -113,7 +113,13 @@ Outstanding for 1.12.0:
   generic error banner, sample-only warning.
 - Interrupted restore: force-stop at `db_swapped` and `files_swapped`, then
   confirm startup recovery finishes or rolls back (disposable vault only).
-- Auto-backup retention: only names verified for this vault are deleted.
+- Auto-backup retention: use two disposable folders. Verify automatic snapshots in the
+  first folder, switch folders, and confirm that same-name files in the second folder
+  and older backups tracked by name alone are kept. A normal rotation in the second
+  folder should retain the newly verified copy and respect the keep limit for backups
+  whose document metadata can still be confirmed. No pruning should occur when the new
+  snapshot cannot be confirmed in the provider's listing. Automatic backup in a hidden
+  test vault must not prune main-vault copies or enroll hidden snapshots for pruning.
 - Sample-only gates in the UI: no real data, import, share or autofill while the
   public demo password is in force.
 - Autofill strict matching against a real app and a real saved website.

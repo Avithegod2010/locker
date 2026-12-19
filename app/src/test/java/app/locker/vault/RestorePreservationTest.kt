@@ -153,7 +153,7 @@ class RestorePreservationTest {
         val journalFile = File(stage, "journal.json")
         val pending = RestoreJournal.at(
             "fresh_install", RestorePhase.FRESH_KEY_PENDING,
-            freshKeyAttempt = "a72e7b88-c7fb-4ec6-a556-7317b0b5b337"
+            freshKeyAttempt = "a72e7b88-c7fb-4ec6-a556-7317b0b5b337" // gitleaks:allow (synthetic UUID fixture)
         )
         RestoreFileOps.writeJournal(journalFile, pending)
         var cleanupCalled = false

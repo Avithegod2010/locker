@@ -255,7 +255,7 @@ vault.
   defaults in **Security > Privacy > Sharing**. Existing photos and videos have a **Remove
   metadata** action that strips selected categories from the stored copy. Photos keep their
   orientation; videos are edited in place without re-encoding.
-- **Local diagnostics** — an app-private crash log with build details, visible under **About → Diagnostics** and exportable as a plain text file through the system picker. No network path exists.
+- **Local diagnostics** — an app-private crash log with build details, visible under **About → Diagnostics** and exportable as a plain text file through the system picker. Diagnostics itself never sends anything; network access is off by default and used only for updates and backups you start.
 - **Nested collections and smart folders** — collections can contain subcollections; any search (`type:secret tag:bank`) can be saved as a smart folder, renamed, given an icon, and pinned to Home.
 - **Daily automatic backups** — optional encrypted `.locker` snapshots into a folder you choose, at most once a day after a password unlock, rotating the last N archives. Every automatic snapshot is read back and verified before it replaces the previous one, and **Verify latest snapshot** runs a restore drill without touching the vault. Fully offline.
 - **Quick-capture widget actions** — the home-screen widget can open a new note or the camera, and lock the vault.
@@ -322,7 +322,7 @@ Locker encrypts vault items and files on-device. Network access is **off by defa
 | Database | SQLite stores only ids, item types, timestamps, and encrypted payload blobs |
 | Diagnostics | Crash reports stay in an app-private file, capped in size, removable from **About → Diagnostics** |
 | Backups | Android backup and device transfer are disabled |
-| Network | No `INTERNET` permission in the manifest |
+| Network | `INTERNET` and `ACCESS_NETWORK_STATE` are declared but off by default; used only for update checks/downloads and backups you start; no account, sync or telemetry |
 
 The 32-byte master key is zeroed when the vault locks. Long-running operations hold private copies, so a lock during a large import cannot corrupt the file key. Decrypted metadata is cleared from the in-memory repository, short-lived decrypted share/camera caches are cleared, and the thumbnail cache is evicted. Attempts are committed synchronously for the optional erase-after-failed-attempts feature.
 

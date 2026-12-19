@@ -58,8 +58,23 @@ object Mp4Trimmer {
 
             val startUs = startMs * 1000L
             val endUs = endMs * 1000L
+            // Seeking to the previous sync sample keeps the key frame. Writing only samples
+            // at/after startUs dropped that IDR while keeping dependent frames (corrupt clip).
             extractor.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
-            val buffer = ByteBuffer.allocateDirect(2 * 1024 * 1024)
+            val videoFormat = extractor.getTrackFormat(videoTrack)
+            val audioFormat = if (audioTrack >= 0) extractor.getTrackFormat(audioTrack) else null
+            fun maxInputSize(format: MediaFormat?): Int =
+                if (format != null && format.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
+                    runCatching { format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE) }.getOrDefault(0)
+                } else {
+                    0
+                }
+            val maxInput = maxOf(
+                2 * 1024 * 1024,
+                maxInputSize(videoFormat),
+                maxInputSize(audioFormat)
+            )
+            val buffer = ByteBuffer.allocateDirect(maxInput)
             val info = MediaCodec.BufferInfo()
             while (true) {
                 val track = extractor.sampleTrackIndex
@@ -69,7 +84,7 @@ object Mp4Trimmer {
                 val size = extractor.readSampleData(buffer, 0)
                 if (size < 0) break
                 val muxTrack = trackMap[track]
-                if (muxTrack != null && timeUs >= startUs) {
+                if (muxTrack != null) {
                     info.set(0, size, timeUs, extractor.sampleFlags)
                     muxer.writeSampleData(muxTrack, buffer, info)
                 }

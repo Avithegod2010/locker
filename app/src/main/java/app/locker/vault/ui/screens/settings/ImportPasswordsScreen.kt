@@ -45,6 +45,7 @@ import app.locker.vault.data.PasswordImport
 import app.locker.vault.data.TotpImport
 import app.locker.vault.data.VaultItem
 import app.locker.vault.data.VaultType
+import app.locker.vault.core.CollectionLocks
 import app.locker.vault.core.TransferCodec
 import app.locker.vault.ui.LocalAppContainer
 import app.locker.vault.ui.components.LockerTextField
@@ -86,6 +87,8 @@ fun ImportPasswordsContent() {
     var importing by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
     var importedCount by remember { mutableStateOf(0) }
+    var useFileFolders by remember { mutableStateOf(true) }
+    var selectedCollectionId by remember { mutableStateOf<String?>(null) }
     var transferPayload by remember { mutableStateOf<String?>(null) }
     var transferName by remember { mutableStateOf<String?>(null) }
     var transferPassphrase by remember { mutableStateOf("") }
@@ -99,6 +102,7 @@ fun ImportPasswordsContent() {
         selected = emptySet()
         duplicates = emptySet()
         errorText = null
+        importedCount = 0
     }
 
     fun duplicateOf(row: PasswordImport.Row): Boolean {
@@ -286,14 +290,24 @@ fun ImportPasswordsContent() {
         importing = true
         errorText = null
         scope.launch {
-            val byFolderName = collections.associateBy { it.name.trim().lowercase() }
-            val rows = data.rows.filterIndexed { index, _ -> index in selected }
+            val unlockedCollections = app.unlockedCollections.value
+            val byFolderName = collections
+                .filterNot { CollectionLocks.isHidden(it.id, collections, unlockedCollections) }
+                .associateBy { it.name.trim().lowercase() }
+            val planned = data.rows.indices.filter { it in selected }
             var ok = 0
-            rows.forEach { row ->
-                val folderIds = row.folder.trim().takeIf { it.isNotBlank() }
-                    ?.let { byFolderName[it.trim().lowercase()] }
-                    ?.let { listOf(it.id) }
-                    .orEmpty()
+            var failed = 0
+            val succeeded = mutableSetOf<Int>()
+            planned.forEach { rowIndex ->
+                val row = data.rows[rowIndex]
+                val folderIds = if (useFileFolders) {
+                    row.folder.trim().takeIf { it.isNotBlank() }
+                        ?.let { byFolderName[it.trim().lowercase()] }
+                        ?.let { listOf(it.id) }
+                        .orEmpty()
+                } else {
+                    listOfNotNull(selectedCollectionId)
+                }
                 val result = app.repository.createTextItem(
                     type = VaultType.SECRET,
                     title = row.title.ifBlank {
@@ -307,13 +321,28 @@ fun ImportPasswordsContent() {
                     collectionIds = folderIds,
                     favorite = row.favorite
                 )
-                if (result.isSuccess) ok++
+                if (result.isSuccess) {
+                    ok++
+                    succeeded += rowIndex
+                } else {
+                    failed++
+                }
             }
-            importedCount = ok
+            importedCount += ok
             importing = false
-            parsed = null
-            selected = emptySet()
-            fileName = null
+            if (failed > 0) {
+                // Keep only the failed rows selected so a retry never duplicates rows that
+                // were already saved into the vault.
+                selected = selected - succeeded
+                duplicates = duplicates + succeeded
+                errorText = "Could not save $failed login${if (failed == 1) "" else "s"} " +
+                    "to the vault. Only the failed rows stay selected so you can try again."
+            } else {
+                errorText = null
+                parsed = null
+                selected = emptySet()
+                fileName = null
+            }
         }
     }
 
@@ -458,7 +487,7 @@ fun ImportPasswordsContent() {
                 )
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = {
-                    selected = data.rows.indices.toSet()
+                    selected = data.rows.indices.filterNot { it in duplicates }.toSet()
                 }) { Text("All") }
                 TextButton(onClick = { selected = emptySet() }) { Text("None") }
             }
@@ -481,6 +510,22 @@ fun ImportPasswordsContent() {
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                 )
             }
+            Spacer(Modifier.height(4.dp))
+            ImportDestinationSection(
+                collections = collections,
+                selectedCollectionId = selectedCollectionId,
+                onSelect = { id ->
+                    useFileFolders = false
+                    selectedCollectionId = id
+                },
+                noneLabel = "No folder",
+                fileFoldersSelected = useFileFolders,
+                fileFoldersLabel = "Match folders from the file",
+                onSelectFileFolders = { useFileFolders = true },
+                hint = if (useFileFolders) {
+                    "Folders named in the export are matched to existing collections; other logins stay unfiled."
+                } else null
+            )
         }
 
         if (importedCount > 0 && parsed == null && !importing) {

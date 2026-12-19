@@ -149,7 +149,7 @@ object RecoveryKitPdf {
         paint.typeface = Typeface.DEFAULT
         paint.textSize = 9f
         canvas.drawText(
-            "Locker ${app.locker.vault.BuildConfig.VERSION_NAME} · offline-only encrypted vault · no network permission",
+            "Locker ${app.locker.vault.BuildConfig.VERSION_NAME} · offline encrypted vault · network off by default",
             MARGIN,
             footerY,
             paint

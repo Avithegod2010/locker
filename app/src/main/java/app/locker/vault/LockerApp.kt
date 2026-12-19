@@ -60,7 +60,8 @@ class VaultSpace(
     private val secureClipboard: SecureClipboard,
     prefsName: String,
     dbName: String,
-    dirName: String
+    dirName: String,
+    allowAutoBackupRetention: Boolean
 ) {
     private val appContext = context.applicationContext
     val keyMaterialStore = KeyMaterialStore(appContext, prefsName)
@@ -98,7 +99,8 @@ class VaultSpace(
         context = appContext,
         preferences = preferences,
         backupManager = backupManager,
-        session = session
+        session = session,
+        allowRetention = allowAutoBackupRetention
     )
 
     val restoreCoordinator = RestoreCoordinator(
@@ -166,6 +168,8 @@ class VaultSpace(
     }
 }
 
+data class VaultSpaceSummary(val items: Int, val files: Int)
+
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -194,7 +198,9 @@ class AppContainer(context: Context) {
         "vault.db",
         "vault"
     )
+    @Volatile
     private var decoySpace: VaultSpace? = null
+    @Volatile
     private var hiddenSpace: VaultSpace? = null
 
     private val _activeSpace = MutableStateFlow(mainSpace)
@@ -234,10 +240,37 @@ class AppContainer(context: Context) {
     init {
         mainSpace.session.onWipeRequired = { wipeVault() }
         // A restore can be interrupted by process death. Finish or reverse it before any
-        // screen reads vault data; the main space is the only one that accepts restores.
+        // screen reads vault data, for every configured space (main, decoy and hidden), since
+        // each space has its own database, files and restore journal.
         appScope.launch(Dispatchers.IO) {
             clearSensitiveCaches()
             recoverMainVault()
+            // Decoy and hidden spaces have their own databases, files and restore journals;
+            // recover them too, holding each space's restore lock so startup cannot race a
+            // restore the user already started.
+            val secondarySpaces = withContext(Dispatchers.Main.immediate) {
+                buildList {
+                    runCatching {
+                        if (preferences.settings.value.duressVerifier.isNotBlank() ||
+                            KeyMaterialStore(appContext, DECOY_KEY_PREFS).hasVault()
+                        ) {
+                            add(decoySpace ?: ensureDecoySpace())
+                        }
+                    }
+                    runCatching {
+                        if (preferences.settings.value.hiddenVerifier.isNotBlank() ||
+                            KeyMaterialStore(appContext, HIDDEN_KEY_PREFS).hasVault()
+                        ) {
+                            add(hiddenSpace ?: ensureHiddenSpace())
+                        }
+                    }
+                }
+            }
+            secondarySpaces.forEach { space ->
+                space.restoreMutex.withLock {
+                    runCatching { space.restoreCoordinator.recoverIfNeeded() }
+                }
+            }
         }
     }
 
@@ -275,7 +308,8 @@ class AppContainer(context: Context) {
             secureClipboard = secureClipboard,
             prefsName = prefsName,
             dbName = dbName,
-            dirName = dirName
+            dirName = dirName,
+            allowAutoBackupRetention = id == MAIN_ID
         )
         if (id == DECOY_ID) {
             space.session.onWipeRequired = {
@@ -297,6 +331,7 @@ class AppContainer(context: Context) {
         return space
     }
 
+    @Synchronized
     private fun ensureDecoySpace(): VaultSpace =
         decoySpace ?: createSpace(
             DECOY_ID,
@@ -305,6 +340,7 @@ class AppContainer(context: Context) {
             "vault_decoy"
         ).also { decoySpace = it }
 
+    @Synchronized
     private fun ensureHiddenSpace(): VaultSpace =
         hiddenSpace ?: createSpace(
             HIDDEN_ID,
@@ -319,143 +355,259 @@ class AppContainer(context: Context) {
         }.also { hiddenSpace = it }
 
     /**
-     * Tries the real vault first, then the independent decoy vault. The decoy can also be
-     * opened when its in-app password was changed away from the configured duress password.
+     * Tries every configured vault space quietly before charging a failed attempt to the real
+     * vault. A duress or hidden password therefore opens its own space (even when that space's
+     * in-app password was changed) without spending a main-vault attempt.
      */
     suspend fun unlockWithPassword(password: CharArray): UnlockResult =
         withContext(Dispatchers.Default) {
-            val main = mainSpace
-            val duressConfigured = preferences.settings.value.duressVerifier.isNotBlank()
-            val hiddenConfigured = preferences.settings.value.hiddenVerifier.isNotBlank()
-            val decoy = if (duressConfigured || decoySpace != null) ensureDecoySpace() else null
-            val hidden = if (hiddenConfigured || hiddenSpace != null) ensureHiddenSpace() else null
+            try {
+                val main = mainSpace
+                val settings = preferences.settings.value
+                val duressConfigured = settings.duressVerifier.isNotBlank()
+                val hiddenConfigured = settings.hiddenVerifier.isNotBlank()
+                val decoy = if (duressConfigured || decoySpace != null) ensureDecoySpace() else null
+                val hidden = if (hiddenConfigured || hiddenSpace != null) ensureHiddenSpace() else null
+                val activeIsDecoy = isDecoyActive
+                val activeIsHidden = isHiddenActive
 
-            if (!isDecoyActive && !isHiddenActive) {
-                if (duressConfigured &&
-                    main.session.matchesDuressPassword(password.copyOf()) &&
-                    decoy != null
-                ) {
-                    if (!decoy.keyMaterialStore.hasVault()) {
-                        createDecoyVault(decoy, password.copyOf())
+                // Fast verifier paths never touch the main attempt counter. Check them first
+                // so an alternate-space password skips main-vault KDF work entirely.
+                if (duressConfigured && decoy != null && matchesDuressQuietly(password)) {
+                    val result = unlockDecoyQuietly(decoy, password, createIfMissing = true)
+                    return@withContext when (result) {
+                        QuietUnlockResult.Accepted -> acceptSpace(
+                            decoy,
+                            if (activeIsDecoy) UnlockResult.Success else UnlockResult.DuressUnlocked
+                        )
+                        QuietUnlockResult.Invalidated -> UnlockResult.LockedDuringUnlock
+                        QuietUnlockResult.Rejected -> UnlockResult.WrongCredentials
                     }
-                    val decoyAttempt = decoy.session.unlockWithPassword(password.copyOf())
-                    if (decoyAttempt is UnlockResult.Success) {
-                        switchTo(decoy)
-                        password.fill('\u0000')
-                        return@withContext UnlockResult.DuressUnlocked
+                }
+                if (hiddenConfigured && hidden != null && matchesHiddenQuietly(password)) {
+                    val result = unlockHiddenQuietly(hidden, password, createIfMissing = true)
+                    return@withContext when (result) {
+                        QuietUnlockResult.Accepted -> acceptSpace(
+                            hidden,
+                            if (activeIsHidden) UnlockResult.Success else UnlockResult.HiddenUnlocked
+                        )
+                        QuietUnlockResult.Invalidated -> UnlockResult.LockedDuringUnlock
+                        QuietUnlockResult.Rejected -> UnlockResult.WrongCredentials
                     }
                 }
 
-                if (hiddenConfigured &&
-                    matchesHiddenPassword(password) &&
-                    hidden != null
-                ) {
-                    if (!hidden.keyMaterialStore.hasVault()) {
-                        createHiddenVault(hidden, password.copyOf())
+                // Persist the pending main attempt before quiet probes: a kill during this
+                // window is handled at startup instead of silently bypassing erase-after-N.
+                preferences.setPendingMainAttempt(true)
+                when (main.session.tryUnlockQuiet(password.copyOf(), countFailure = false)) {
+                    QuietUnlockResult.Accepted ->
+                        return@withContext acceptSpace(main, UnlockResult.Success)
+                    QuietUnlockResult.Invalidated -> {
+                        preferences.setPendingMainAttempt(false)
+                        return@withContext UnlockResult.LockedDuringUnlock
                     }
-                    val hiddenAttempt = hidden.session.unlockWithPassword(password.copyOf())
-                    password.fill('\u0000')
-                    return@withContext when (hiddenAttempt) {
-                        is UnlockResult.Success -> {
-                            switchTo(hidden)
-                            UnlockResult.HiddenUnlocked
+                    QuietUnlockResult.Rejected -> Unit
+                }
+
+                // Re-open the active alternate space before trying other spaces.
+                if (activeIsDecoy && decoy != null && decoy.keyMaterialStore.hasVault()) {
+                    when (decoy.session.tryUnlockQuiet(password.copyOf(), countFailure = false)) {
+                        QuietUnlockResult.Accepted ->
+                            return@withContext acceptSpace(decoy, UnlockResult.Success)
+                        QuietUnlockResult.Invalidated -> {
+                            preferences.setPendingMainAttempt(false)
+                            return@withContext UnlockResult.LockedDuringUnlock
                         }
-                        is UnlockResult.Failure -> hiddenAttempt
-                        else -> UnlockResult.WrongCredentials
+                        QuietUnlockResult.Rejected -> Unit
                     }
                 }
-            }
+                if (activeIsHidden && hidden != null && hidden.keyMaterialStore.hasVault()) {
+                    when (hidden.session.tryUnlockQuiet(password.copyOf(), countFailure = false)) {
+                        QuietUnlockResult.Accepted ->
+                            return@withContext acceptSpace(hidden, UnlockResult.Success)
+                        QuietUnlockResult.Invalidated -> {
+                            preferences.setPendingMainAttempt(false)
+                            return@withContext UnlockResult.LockedDuringUnlock
+                        }
+                        QuietUnlockResult.Rejected -> Unit
+                    }
+                }
 
-            if (isDecoyActive) {
-                // The real password still opens the real vault from the decoy lock screen.
-                // Persist the attempt before testing it so a kill during the handoff cannot
-                // erase the rejection; a space that accepts it clears the flag without charge.
-                preferences.setPendingMainAttempt(true)
-                when (main.session.tryUnlockQuiet(password.copyOf(), countFailure = false)) {
-                    QuietUnlockResult.Accepted -> {
-                        preferences.setPendingMainAttempt(false)
-                        switchTo(main)
-                        password.fill('\u0000')
-                        return@withContext UnlockResult.Success
+                // Hidden also gets a key-material fallback: an old verifier from an earlier KDF
+                // version must not make a correct hidden password charge the real vault.
+                if (!activeIsHidden && hidden != null && hidden.keyMaterialStore.hasVault()) {
+                    when (hidden.session.tryUnlockQuiet(password.copyOf(), countFailure = false)) {
+                        QuietUnlockResult.Accepted ->
+                            return@withContext acceptSpace(hidden, UnlockResult.HiddenUnlocked)
+                        QuietUnlockResult.Invalidated -> {
+                            preferences.setPendingMainAttempt(false)
+                            return@withContext UnlockResult.LockedDuringUnlock
+                        }
+                        QuietUnlockResult.Rejected -> Unit
                     }
-                    QuietUnlockResult.Invalidated -> {
-                        preferences.setPendingMainAttempt(false)
-                        password.fill('\u0000')
-                        return@withContext UnlockResult.LockedDuringUnlock
-                    }
-                    QuietUnlockResult.Rejected -> Unit
                 }
-                val decoyAttempt = decoy?.session?.unlockWithPassword(password.copyOf())
-                password.fill('\u0000')
-                // Only a real rejection spends a main attempt. An invalidated unlock is not
-                // a wrong guess and must not authorise the destructive main policy.
-                if (decoyAttempt !is UnlockResult.Success &&
-                    decoyAttempt !is UnlockResult.LockedDuringUnlock
-                ) {
-                    // The marker is consumed inside the lock, before the counter commits.
-                    main.session.registerQuietFailure { preferences.setPendingMainAttempt(false) }
-                } else {
+
+                // A decoy whose in-app password changed away from the duress verifier is only
+                // recognizable by its own key material. Check it quietly before charging the
+                // real vault, so that password never spends a main attempt.
+                if (!activeIsDecoy && decoy != null && decoy.keyMaterialStore.hasVault()) {
+                    when (decoy.session.tryUnlockQuiet(password.copyOf(), countFailure = false)) {
+                        QuietUnlockResult.Accepted ->
+                            return@withContext acceptSpace(decoy, UnlockResult.DuressUnlocked)
+                        QuietUnlockResult.Invalidated -> {
+                            preferences.setPendingMainAttempt(false)
+                            return@withContext UnlockResult.LockedDuringUnlock
+                        }
+                        QuietUnlockResult.Rejected -> Unit
+                    }
+                }
+
+                val threshold = main.session.registerQuietFailure {
                     preferences.setPendingMainAttempt(false)
                 }
-                return@withContext when (decoyAttempt) {
-                    is UnlockResult.Failure -> decoyAttempt
-                    UnlockResult.LockedDuringUnlock -> decoyAttempt
-                    else -> UnlockResult.WrongCredentials
-                }
-            }
-
-            if (isHiddenActive) {
-                preferences.setPendingMainAttempt(true)
-                when (main.session.tryUnlockQuiet(password.copyOf(), countFailure = false)) {
-                    QuietUnlockResult.Accepted -> {
-                        preferences.setPendingMainAttempt(false)
-                        switchTo(main)
-                        password.fill('\u0000')
-                        return@withContext UnlockResult.Success
-                    }
-                    QuietUnlockResult.Invalidated -> {
-                        preferences.setPendingMainAttempt(false)
-                        password.fill('\u0000')
-                        return@withContext UnlockResult.LockedDuringUnlock
-                    }
-                    QuietUnlockResult.Rejected -> Unit
-                }
-                val hiddenAttempt = hidden?.session?.unlockWithPassword(password.copyOf())
-                password.fill('\u0000')
-                if (hiddenAttempt !is UnlockResult.Success &&
-                    hiddenAttempt !is UnlockResult.LockedDuringUnlock
-                ) {
-                    main.session.registerQuietFailure { preferences.setPendingMainAttempt(false) }
+                if (threshold > 0) {
+                    UnlockResult.Failure("Vault erased after $threshold failed attempts")
                 } else {
-                    preferences.setPendingMainAttempt(false)
+                    UnlockResult.WrongCredentials
                 }
-                return@withContext when (hiddenAttempt) {
-                    is UnlockResult.Failure -> hiddenAttempt
-                    UnlockResult.LockedDuringUnlock -> hiddenAttempt
-                    else -> UnlockResult.WrongCredentials
-                }
-            }
-
-            val mainAttempt = main.session.unlockWithPassword(password.copyOf())
-            if (mainAttempt is UnlockResult.Success) {
-                switchTo(main)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                preferences.setPendingMainAttempt(false)
+                throw e
+            } finally {
                 password.fill('\u0000')
-                return@withContext mainAttempt
             }
-
-            if (decoy != null && decoy.keyMaterialStore.hasVault()) {
-                // A decoy password changed inside the decoy vault still opens it.
-                val decoyAttempt = decoy.session.unlockWithPassword(password.copyOf())
-                if (decoyAttempt is UnlockResult.Success) {
-                    switchTo(decoy)
-                    password.fill('\u0000')
-                    return@withContext UnlockResult.DuressUnlocked
-                }
-            }
-
-            password.fill('\u0000')
-            mainAttempt
         }
+
+    /**
+     * Space-aware autofill unlock: only the real vault password unlocks anything. A valid
+     * duress/hidden password is recognized quietly and refused without charging a main attempt
+     * (and without unlocking the alternate space from the autofill prompt).
+     */
+    suspend fun unlockForAutofill(password: CharArray): UnlockResult =
+        withContext(Dispatchers.Default) {
+            try {
+                val main = mainSpace
+                preferences.setPendingMainAttempt(true)
+                when (main.session.tryUnlockQuiet(password.copyOf(), countFailure = false)) {
+                    QuietUnlockResult.Accepted -> {
+                        preferences.setPendingMainAttempt(false)
+                        // The home screen loads the repository through VaultViewModel. An
+                        // autofill unlock happens in a fresh process with no home screen, so
+                        // load the encrypted items before the response factory reads them.
+                        val refreshed = runCatching { main.repository.refresh() }
+                        refreshed.exceptionOrNull()?.let { failure ->
+                            if (failure is kotlinx.coroutines.CancellationException) throw failure
+                            return@withContext UnlockResult.Failure(
+                                failure.message ?: "Could not load the restored vault"
+                            )
+                        }
+                        UnlockResult.Success
+                    }
+                    QuietUnlockResult.Invalidated -> {
+                        preferences.setPendingMainAttempt(false)
+                        UnlockResult.LockedDuringUnlock
+                    }
+                    QuietUnlockResult.Rejected -> {
+                        if (matchesOtherSpacePassword(password)) {
+                            preferences.setPendingMainAttempt(false)
+                            UnlockResult.WrongCredentials
+                        } else {
+                            val threshold = main.session.registerQuietFailure {
+                                preferences.setPendingMainAttempt(false)
+                            }
+                            if (threshold > 0) {
+                                UnlockResult.Failure("Vault erased after $threshold failed attempts")
+                            } else {
+                                UnlockResult.WrongCredentials
+                            }
+                        }
+                    }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                preferences.setPendingMainAttempt(false)
+                throw e
+            } catch (t: Throwable) {
+                // Never let an unexpected failure crash the autofill activity or leave the
+                // pending-attempt marker behind to charge a real attempt on next launch.
+                runCatching { preferences.setPendingMainAttempt(false) }
+                UnlockResult.Failure(t.message ?: "Could not unlock")
+            } finally {
+                password.fill('\u0000')
+            }
+        }
+
+    private fun acceptSpace(space: VaultSpace, result: UnlockResult): UnlockResult {
+        preferences.setPendingMainAttempt(false)
+        switchTo(space)
+        return result
+    }
+
+    private suspend fun unlockDecoyQuietly(
+        space: VaultSpace,
+        password: CharArray,
+        createIfMissing: Boolean
+    ): QuietUnlockResult {
+        if (!space.keyMaterialStore.hasVault()) {
+            if (!createIfMissing) return QuietUnlockResult.Rejected
+            if (!createDecoyVault(space, password.copyOf())) return QuietUnlockResult.Rejected
+        }
+        return space.session.tryUnlockQuiet(password.copyOf(), countFailure = false)
+    }
+
+    private suspend fun unlockHiddenQuietly(
+        space: VaultSpace,
+        password: CharArray,
+        createIfMissing: Boolean
+    ): QuietUnlockResult {
+        if (!space.keyMaterialStore.hasVault()) {
+            if (!createIfMissing) return QuietUnlockResult.Rejected
+            if (!createHiddenVault(space, password.copyOf())) return QuietUnlockResult.Rejected
+        }
+        return space.session.tryUnlockQuiet(password.copyOf(), countFailure = false)
+    }
+
+    private suspend fun matchesOtherSpacePassword(password: CharArray): Boolean {
+        val settings = preferences.settings.value
+        val duressConfigured = settings.duressVerifier.isNotBlank()
+        val hiddenConfigured = settings.hiddenVerifier.isNotBlank()
+        if (duressConfigured && matchesDuressQuietly(password)) return true
+        if (hiddenConfigured && matchesHiddenQuietly(password)) return true
+        if (duressConfigured || decoySpace != null) {
+            val decoy = ensureDecoySpace()
+            if (decoy.keyMaterialStore.hasVault() &&
+                decoy.session.matchesPasswordQuietly(password.copyOf())
+            ) {
+                return true
+            }
+        }
+        if (hiddenConfigured || hiddenSpace != null) {
+            val hidden = ensureHiddenSpace()
+            if (hidden.keyMaterialStore.hasVault() &&
+                hidden.session.matchesPasswordQuietly(password.copyOf())
+            ) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun matchesDuressQuietly(password: CharArray): Boolean {
+        val copy = password.copyOf()
+        return try {
+            mainSpace.session.matchesDuressPassword(copy)
+        } finally {
+            copy.fill('\u0000')
+        }
+    }
+
+    private fun matchesHiddenQuietly(password: CharArray): Boolean {
+        val copy = password.copyOf()
+        return try {
+            matchesHiddenPassword(copy)
+        } finally {
+            copy.fill('\u0000')
+        }
+    }
 
     private fun matchesHiddenPassword(password: CharArray): Boolean {
         val settings = preferences.settings.value
@@ -474,17 +626,22 @@ class AppContainer(context: Context) {
                     Crypto.wipe(actual)
                 }
             } else {
-                val key = Crypto.deriveKey(password, salt, Crypto.currentKdfParams)
-                val actual = try {
-                    Crypto.sha256(key)
-                } finally {
-                    Crypto.wipe(key)
-                }
-                try {
-                    java.security.MessageDigest.isEqual(actual, expected)
-                } finally {
+                // Legacy verifiers did not record which KDF parameter set was current when
+                // they were written. Try every supported set so a vault created before the
+                // V2 parameter bump still matches.
+                for (version in listOf(1, 2)) {
+                    val params = Crypto.paramsFor(version) ?: continue
+                    val key = Crypto.deriveKey(password, salt, params)
+                    val actual = try {
+                        Crypto.sha256(key)
+                    } finally {
+                        Crypto.wipe(key)
+                    }
+                    val matches = java.security.MessageDigest.isEqual(actual, expected)
                     Crypto.wipe(actual)
+                    if (matches) return true
                 }
+                false
             }
         } catch (_: Exception) {
             false
@@ -570,7 +727,10 @@ class AppContainer(context: Context) {
     }
 
     /** Creates or replaces a separate hidden vault, unlocked by its own password. */
-    suspend fun setHiddenPassword(password: CharArray): Result<Unit> =
+    suspend fun setHiddenPassword(
+        password: CharArray,
+        confirmedReplace: Boolean = false
+    ): Result<Unit> =
         withContext(Dispatchers.Default) {
             runCatching {
                 require(!isDecoyActive && !isHiddenActive) { "Switch to the main vault first" }
@@ -591,6 +751,11 @@ class AppContainer(context: Context) {
                 if (mainSpace.session.matchesDuressPassword(password.copyOf())) {
                     error("Choose a hidden password that differs from the duress password")
                 }
+                val existingHidden = preferences.settings.value.hiddenVerifier.isNotBlank() ||
+                    KeyMaterialStore(appContext, HIDDEN_KEY_PREFS).hasVault()
+                if (existingHidden && !confirmedReplace) {
+                    error("Confirm replacing the hidden vault first")
+                }
                 val hidden = ensureHiddenSpace()
                 if (!createHiddenVault(hidden, password.copyOf())) {
                     error("Could not create the hidden vault")
@@ -608,13 +773,35 @@ class AppContainer(context: Context) {
             }.also { password.fill('\u0000') }
         }
 
-    suspend fun clearHiddenPassword(): Result<Unit> = withContext(Dispatchers.Default) {
-        runCatching {
-            require(!isDecoyActive && !isHiddenActive) { "Switch to the main vault first" }
-            hiddenSpace?.wipeData()
-            hiddenSpace = null
-            preferences.clearHiddenCredentials()
+    suspend fun clearHiddenPassword(confirmed: Boolean = false): Result<Unit> =
+        withContext(Dispatchers.Default) {
+            runCatching {
+                require(!isDecoyActive && !isHiddenActive) { "Switch to the main vault first" }
+                if (!confirmed) error("Confirm removing the hidden vault first")
+                // A fresh process may not have constructed the hidden space yet; wipe the
+                // persisted database/files too instead of only the in-memory instance.
+                val hidden = hiddenSpace ?: if (
+                    preferences.settings.value.hiddenVerifier.isNotBlank() ||
+                    KeyMaterialStore(appContext, HIDDEN_KEY_PREFS).hasVault()
+                ) {
+                    ensureHiddenSpace()
+                } else {
+                    null
+                }
+                hidden?.wipeData()
+                hiddenSpace = null
+                preferences.clearHiddenCredentials()
+            }
         }
+
+    /** Encrypted row and file counts for the hidden-space confirmation dialogs. */
+    suspend fun hiddenSpaceSummary(): VaultSpaceSummary = withContext(Dispatchers.IO) {
+        val hidden = hiddenSpace ?: ensureHiddenSpace()
+        val items = runCatching { hidden.database.readItems().size }.getOrDefault(0)
+        val files = runCatching {
+            hidden.fileStore.vaultDirectory().listFiles()?.count { it.isFile } ?: 0
+        }.getOrDefault(0)
+        VaultSpaceSummary(items, files)
     }
 
     /** Full wipe: every configured space (loaded or not), biometric key, preferences, and memory. */

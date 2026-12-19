@@ -9,6 +9,9 @@ permissions:
   contents: read
 
 jobs:
+  instrumented-tests:
+    uses: ./.github/workflows/instrumented-tests.yml
+
   unit-tests:
     runs-on: ubuntu-latest
     steps:

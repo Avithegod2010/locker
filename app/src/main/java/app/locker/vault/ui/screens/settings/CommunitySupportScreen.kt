@@ -51,7 +51,7 @@ private fun openLink(context: Context, url: String) {
 
 /**
  * Community and support surface. Links are opened in the user's browser or Telegram; Locker
- * itself makes no network request and holds no INTERNET permission.
+ * itself makes no network request; the optional updater is the only network feature.
  */
 @Composable
 fun CommunitySupportScreen(

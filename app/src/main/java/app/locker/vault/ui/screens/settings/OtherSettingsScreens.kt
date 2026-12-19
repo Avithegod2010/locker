@@ -985,7 +985,7 @@ fun AboutScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                SecurityPill("No internet")
+                SecurityPill("Network off by default")
                 SecurityPill("No account")
                 SecurityPill("No telemetry")
                 SecurityPill("Local only")
@@ -998,7 +998,7 @@ fun AboutScreen(
             RowDivider()
             AboutSecurityRow("Argon2id", "Memory-hard key derivation with 64 MB, 3 passes and 4 lanes.")
             RowDivider()
-            AboutSecurityRow("No network permission", "The APK cannot create an internet connection.")
+            AboutSecurityRow("Network off by default", "Network access is used only for update checks and backups you start.")
         }
         Spacer(Modifier.height(10.dp))
         WhyNote(

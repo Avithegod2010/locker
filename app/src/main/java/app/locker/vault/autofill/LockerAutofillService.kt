@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.CancellationSignal
+import android.os.Parcelable
 import android.service.autofill.AutofillService
 import android.service.autofill.FillCallback
 import android.service.autofill.FillRequest
@@ -56,6 +57,8 @@ class LockerAutofillService : AutofillService() {
         val container = (application as LockerApp).container
         val main = container.mainForAutofill(requireUnlocked = false) ?: return null
         if (cancellationSignal.isCanceled) return null
+        val inlineSpecs = AutofillInlinePresentation.specsFor(request)
+        val inlineRequest = AutofillInlinePresentation.inlineRequestFor(request)
 
         // Do not recover missing destination or field attribution from an earlier context.
         val structure = request.fillContexts.lastOrNull()?.structure ?: return null
@@ -68,7 +71,7 @@ class LockerAutofillService : AutofillService() {
                 AutofillMatching.normalizeHost(it) == AutofillMatching.normalizeHost(destination.origin.host)
             })
         if (container.mainForAutofill() !== main || needsWebConfirmation) {
-            return authenticationResponse(targets, destination).takeIf {
+            return authenticationResponse(targets, destination, inlineSpecs, inlineRequest).takeIf {
                 container.mainForAutofill(requireUnlocked = false) === main && destination.sameSigner(packageManager)
             }
         }
@@ -84,7 +87,8 @@ class LockerAutofillService : AutofillService() {
         }
         val candidates = main.privateAutofillCandidates(unlockedCollections, stillAllowed) ?: return null
         return AutofillResponseFactory.build(
-            targets, candidates, destination, epoch, restoreGeneration, approved, applicationContext.packageName
+            targets, candidates, destination, epoch, restoreGeneration, approved, applicationContext.packageName,
+            inlineSpecs = inlineSpecs, context = applicationContext
         ).takeIf { stillAllowed() }
     }
 
@@ -236,20 +240,30 @@ class LockerAutofillService : AutofillService() {
     }
 
     /** Each request gets its own immutable, one-shot identity and keeps its own field ids. */
-    private fun authenticationResponse(targets: AutofillTargets, destination: AutofillDestination): FillResponse? {
+    private fun authenticationResponse(
+        targets: AutofillTargets,
+        destination: AutofillDestination,
+        inlineSpecs: List<*> = emptyList<Any>(),
+        inlineRequest: Parcelable? = null
+    ): FillResponse? {
         val ids = listOfNotNull(targets.usernameId, targets.passwordId).toTypedArray()
         if (ids.isEmpty() || ids.toSet().size != ids.size) return null
         val intent = Intent(applicationContext, AutofillAuthActivity::class.java).apply {
             data = Uri.Builder().scheme("locker-autofill").authority("request")
                 .appendPath(UUID.randomUUID().toString()).build()
             putExtras(destination.saveState(targets))
+            if (inlineRequest != null) putExtra(AutofillAuthActivity.EXTRA_INLINE_REQUEST, inlineRequest)
         }
-        val sender = PendingIntent.getActivity(
-            applicationContext, 0, intent,
-            PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE
-        ).intentSender
-        return FillResponse.Builder()
-            .setAuthentication(ids, sender, AutofillResponseFactory.unlockPresentation(applicationContext.packageName))
-            .build()
+        val flags = AutofillAuthIntentFlags.forSdk(Build.VERSION.SDK_INT) or PendingIntent.FLAG_ONE_SHOT
+        val sender = PendingIntent.getActivity(applicationContext, 0, intent, flags)
+        val response = FillResponse.Builder().setAuthentication(
+            ids,
+            sender.intentSender,
+            AutofillResponseFactory.unlockPresentation(applicationContext.packageName)
+        )
+        AutofillResponseFactory.unlockDataset(
+            targets, applicationContext, sender, inlineSpecs
+        )?.let(response::addDataset)
+        return response.build()
     }
 }

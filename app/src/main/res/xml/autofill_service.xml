@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <autofill-service xmlns:android="http://schemas.android.com/apk/res/android"
-    android:settingsActivity="app.locker.vault.MainActivity">
+    android:settingsActivity="app.locker.vault.MainActivity"
+    android:supportsInlineSuggestions="true">
     <!-- Chrome 137+ removed compatibility mode in favour of native Android autofill. -->
     <compatibility-package
         android:name="com.android.chrome"

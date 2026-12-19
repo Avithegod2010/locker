@@ -71,4 +71,31 @@ class RecoveryCodeTest {
         assertNull(Base32.parseRecoverySecret("123"))
         assertNull(Base32.parseRecoverySecret("11111 11111 11111 11111 1111"))
     }
+
+    @Test
+    fun `legacy key containing exactly 25 digit characters still parses`() {
+        val random = java.util.Random(20261216L)
+        var foundSecret: ByteArray? = null
+        var foundDisplay = ""
+        for (attempt in 0 until 100_000) {
+            val secret = ByteArray(32).also(random::nextBytes)
+            val full = secret + Crypto.sha256(secret).first()
+            val display = Base32.formatForDisplay(Base32.encode(full))
+            if (display.count { it.isDigit() } == 25) {
+                val digits = display.filter { it.isDigit() }
+                if (Base32.checkDigit(digits.dropLast(1)) == digits.last()) continue
+                foundSecret = secret
+                foundDisplay = display
+                break
+            }
+        }
+        assertTrue("expected a legacy key with 25 digits", foundSecret != null)
+        assertArrayEquals(foundSecret, Base32.parseRecoverySecret(foundDisplay))
+    }
+
+    @Test
+    fun `invalid numeric code still falls through to a rejected legacy decode`() {
+        val invalidNumeric = "1".repeat(24) + "2"
+        assertNull(Base32.parseRecoverySecret(invalidNumeric))
+    }
 }

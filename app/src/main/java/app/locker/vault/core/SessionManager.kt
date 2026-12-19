@@ -60,6 +60,7 @@ class SessionManager(
     private var lockJob: Job? = null
     private var externalHoldJob: Job? = null
     private var externalHoldCount = 0
+    @Volatile
     private var appInBackground = false
     private var failedAttempts = preferences.failedAttempts(failureScope)
     @Volatile private var lockEpoch = 0
@@ -271,6 +272,27 @@ class SessionManager(
             verified
         }
 
+    /**
+     * Checks a password against this space's wrapped key without changing session state or
+     * charging an attempt counter. Used by space-aware unlock to recognize another vault's
+     * password before the real vault's failed-attempt policy is ever involved.
+     */
+    suspend fun matchesPasswordQuietly(password: CharArray): Boolean = withContext(Dispatchers.Default) {
+        val candidate = try {
+            keyMaterialStore.unwrapWithPassword(password)
+        } catch (_: Throwable) {
+            null
+        } finally {
+            password.fill('\u0000')
+        }
+        if (candidate != null) {
+            Crypto.wipe(candidate)
+            true
+        } else {
+            false
+        }
+    }
+
     suspend fun unlockWithRecovery(input: String): UnlockResult = withContext(Dispatchers.Default) {        val epoch = lockEpoch
         try {
             val unwrapped = keyMaterialStore.unwrapWithRecovery(input)
@@ -315,22 +337,31 @@ class SessionManager(
                 Crypto.wipe(expected)
             }
         } else {
-            try {
-                val key = Crypto.deriveKey(password, salt, Crypto.currentKdfParams)
-                val actual = try {
-                    Crypto.sha256(key)
-                } finally {
-                    Crypto.wipe(key)
+            // Legacy verifiers did not store their KDF version; accept any supported set.
+            for (version in listOf(1, 2)) {
+                val params = Crypto.paramsFor(version) ?: continue
+                val matches = try {
+                    val key = Crypto.deriveKey(password, salt, params)
+                    val actual = try {
+                        Crypto.sha256(key)
+                    } finally {
+                        Crypto.wipe(key)
+                    }
+                    try {
+                        java.security.MessageDigest.isEqual(actual, expected)
+                    } finally {
+                        Crypto.wipe(actual)
+                    }
+                } catch (_: Exception) {
+                    false
                 }
-                try {
-                    java.security.MessageDigest.isEqual(actual, expected)
-                } finally {
-                    Crypto.wipe(actual)
+                if (matches) {
                     Crypto.wipe(expected)
+                    return true
                 }
-            } catch (_: Exception) {
-                false
             }
+            Crypto.wipe(expected)
+            false
         }
     }
 
@@ -584,6 +615,9 @@ class SessionManager(
         preferences.setFailedAttempts(0, failureScope)
         _state.value = SessionState.UNLOCKED
         onUnlocked?.invoke()
+        // A slow unlock (Argon2) can finish after the app was backgrounded. Without this
+        // the vault would remain unlocked with no auto-lock timer running.
+        if (appInBackground) scheduleLock()
     }
 
     /**
@@ -591,7 +625,7 @@ class SessionManager(
      * that was refused by every space, so the real vault still reaches erase-after-N-attempts.
      * Callers that pass `countFailure = false` to [tryUnlockQuiet] must call this themselves.
      */
-    suspend fun registerQuietFailure(onCommit: () -> Unit = {}) {
+    suspend fun registerQuietFailure(onCommit: () -> Unit = {}): Int =
         withContext(Dispatchers.Default) {
             val attempt = attemptLock.withLock {
                 // Consume the deferred marker and commit the increment in one non-suspending
@@ -604,7 +638,6 @@ class SessionManager(
             }
             applyFailurePolicy(attempt)
         }
-    }
 
     /**
      * Increments and commits the attempt counter before the comparison runs, so force-stopping

@@ -1,0 +1,12 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+  <string name="app_name">Locker</string>
+  <string name="tile_lock">Locker লক করুন</string>
+  <string name="shortcut_new_note">নতুন নোট</string>
+  <string name="shortcut_new_secret">নতুন গোপন তথ্য</string>
+  <string name="shortcut_lock">ভল্ট লক করুন</string>
+  <string name="widget_name">Locker-এর অবস্থা</string>
+  <string name="alias_calculator">ক্যালকুলেটর</string>
+  <string name="alias_calendar">ক্যালেন্ডার</string>
+  <string name="alias_notes">নোট</string>
+</resources>

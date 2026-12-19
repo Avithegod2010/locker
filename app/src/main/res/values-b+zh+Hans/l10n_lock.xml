@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="loc_lock_locked">保险库已锁定</string>
+    <string name="loc_lock_welcome">欢迎回来</string>
+    <string name="loc_lock_subtitle">解锁你的私人保险库</string>
+    <string name="loc_lock_password_prompt">请输入保险库密码</string>
+    <string name="loc_lock_hide_password">隐藏密码</string>
+    <string name="loc_lock_show_password">显示密码</string>
+    <string name="loc_lock_unlock_vault">解锁保险库</string>
+    <string name="loc_lock_biometrics">使用生物识别</string>
+    <string name="loc_lock_recovery_key">使用恢复密钥</string>
+    <string name="loc_lock_privacy">AES-256-GCM · 默认保存在本机</string>
+    <string name="loc_lock_recovery_description">请输入创建保险库时保存的恢复密钥。</string>
+    <string name="loc_lock_unlock">解锁</string>
+    <string name="loc_lock_cancel">取消</string>
+    <string name="loc_lock_incorrect_password">密码不正确，请重试。</string>
+    <string name="loc_lock_incorrect_recovery_key">此恢复密钥与该保险库不匹配。</string>
+    <string name="loc_lock_locked_during_unlock">保险库在解锁过程中被锁定，请重试。</string>
+    <string name="loc_lock_biometric_start_error">无法启动生物识别解锁，请使用密码。</string>
+    <string name="loc_lock_recovery_key_mismatch">此密钥与该保险库不匹配。</string>
+    <string name="loc_lock_trial">临时保险库 · %1$s</string>
+    <string name="loc_lock_auto_immediate">立即自动锁定</string>
+    <string name="loc_lock_auto_30_seconds">30 秒后自动锁定</string>
+    <string name="loc_lock_auto_1_minute">1 分钟后自动锁定</string>
+    <string name="loc_lock_auto_5_minutes">5 分钟后自动锁定</string>
+    <string name="loc_lock_auto_15_minutes">15 分钟后自动锁定</string>
+    <string name="loc_lock_auto_seconds">%1$d 秒后自动锁定</string>
+</resources>

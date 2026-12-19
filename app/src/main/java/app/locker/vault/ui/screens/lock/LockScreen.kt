@@ -62,6 +62,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.password
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -144,11 +145,11 @@ fun LockScreen() {
                 is UnlockResult.WrongCredentials -> {
                     loading = false
                     password = ""
-                    shakeError("Incorrect password. Try again.")
+                    shakeError(context.getString(R.string.loc_lock_incorrect_password))
                 }
                 is UnlockResult.InvalidRecoveryKey -> {
                     loading = false
-                    shakeError("That recovery key doesn't match this vault.")
+                    shakeError(context.getString(R.string.loc_lock_incorrect_recovery_key))
                 }
                 is UnlockResult.Failure -> {
                     loading = false
@@ -156,7 +157,7 @@ fun LockScreen() {
                 }
                 UnlockResult.LockedDuringUnlock -> {
                     loading = false
-                    shakeError("Vault locked during unlock. Try again.")
+                    shakeError(context.getString(R.string.loc_lock_locked_during_unlock))
                 }
             }
         }
@@ -174,7 +175,7 @@ fun LockScreen() {
             )
         }.onFailure {
             biometricPromptShown = false
-            shakeError("Could not start biometric unlock. Use your password.")
+            shakeError(context.getString(R.string.loc_lock_biometric_start_error))
         }
     }
 
@@ -218,7 +219,7 @@ fun LockScreen() {
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        "VAULT LOCKED",
+                        stringResource(R.string.loc_lock_locked),
                         style = MaterialTheme.typography.labelSmall.copy(
                             letterSpacing = 1.1.sp,
                             fontWeight = FontWeight.SemiBold
@@ -244,14 +245,14 @@ fun LockScreen() {
             }
             Spacer(Modifier.height(24.dp))
             Text(
-                "Welcome back",
+                stringResource(R.string.loc_lock_welcome),
                 style = MaterialTheme.typography.displayMedium,
                 color = MaterialTheme.colorScheme.onSurface,
                 textAlign = TextAlign.Center
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                "Unlock your private vault",
+                stringResource(R.string.loc_lock_subtitle),
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
@@ -263,7 +264,7 @@ fun LockScreen() {
                     color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.16f)
                 ) {
                     Text(
-                        "Temporary vault · ${TrialWindow.label(settings.trialStartedAt)}",
+                        stringResource(R.string.loc_lock_trial, TrialWindow.label(settings.trialStartedAt)),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.tertiary,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
@@ -272,18 +273,13 @@ fun LockScreen() {
             }
             Spacer(Modifier.height(6.dp))
             Text(
-                buildString {
-                    append("Auto-locks ")
-                    append(
-                        when (settings.autoLockSeconds) {
-                            0 -> "immediately"
-                            30 -> "after 30 seconds"
-                            60 -> "after 1 minute"
-                            300 -> "after 5 minutes"
-                            900 -> "after 15 minutes"
-                            else -> "after ${settings.autoLockSeconds}s"
-                        }
-                    )
+                when (settings.autoLockSeconds) {
+                    0 -> stringResource(R.string.loc_lock_auto_immediate)
+                    30 -> stringResource(R.string.loc_lock_auto_30_seconds)
+                    60 -> stringResource(R.string.loc_lock_auto_1_minute)
+                    300 -> stringResource(R.string.loc_lock_auto_5_minutes)
+                    900 -> stringResource(R.string.loc_lock_auto_15_minutes)
+                    else -> stringResource(R.string.loc_lock_auto_seconds, settings.autoLockSeconds)
                 },
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
@@ -305,7 +301,7 @@ fun LockScreen() {
                         password = it
                         error = null
                     },
-                    placeholder = "Enter your vault password",
+                    placeholder = stringResource(R.string.loc_lock_password_prompt),
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Password,
                         imeAction = ImeAction.Done
@@ -320,7 +316,7 @@ fun LockScreen() {
                         IconButton(onClick = { reveal = !reveal }) {
                             Icon(
                                 if (reveal) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                contentDescription = if (reveal) "Hide password" else "Show password",
+                                contentDescription = if (reveal) stringResource(R.string.loc_lock_hide_password) else stringResource(R.string.loc_lock_show_password),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -347,7 +343,7 @@ fun LockScreen() {
 
             Spacer(Modifier.height(18.dp))
             PrimaryButton(
-                text = "Unlock vault",
+                text = stringResource(R.string.loc_lock_unlock_vault),
                 onClick = { unlockWithPassword() },
                 enabled = password.isNotBlank(),
                 loading = loading
@@ -372,7 +368,7 @@ fun LockScreen() {
                         )
                         Spacer(Modifier.width(9.dp))
                         Text(
-                            "Use biometrics",
+                            stringResource(R.string.loc_lock_biometrics),
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -395,7 +391,7 @@ fun LockScreen() {
                     )
                     Spacer(Modifier.width(7.dp))
                     Text(
-                        "Use recovery key",
+                        stringResource(R.string.loc_lock_recovery_key),
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -416,7 +412,7 @@ fun LockScreen() {
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    "AES-256-GCM · Nothing leaves this device",
+                    stringResource(R.string.loc_lock_privacy),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
                 )
@@ -439,7 +435,7 @@ fun LockScreen() {
             },
             title = {
                 Text(
-                    "Use recovery key",
+                    stringResource(R.string.loc_lock_recovery_key),
                     style = MaterialTheme.typography.headlineSmall,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -447,7 +443,7 @@ fun LockScreen() {
             text = {
                 Column {
                     Text(
-                        "Enter the recovery key you saved when you created the vault.",
+                        stringResource(R.string.loc_lock_recovery_description),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -513,7 +509,7 @@ fun LockScreen() {
                                 }
                                 is UnlockResult.InvalidRecoveryKey -> {
                                     recoveryLoading = false
-                                    recoveryError = "That key doesn't match this vault."
+                                    recoveryError = context.getString(R.string.loc_lock_recovery_key_mismatch)
                                 }
                                 is UnlockResult.Failure -> {
                                     recoveryLoading = false
@@ -521,7 +517,7 @@ fun LockScreen() {
                                 }
                                 is UnlockResult.WrongCredentials -> {
                                     recoveryLoading = false
-                                    recoveryError = "That key doesn't match this vault."
+                                    recoveryError = context.getString(R.string.loc_lock_recovery_key_mismatch)
                                 }
                                 is UnlockResult.DuressUnlocked -> {
                                     recoveryLoading = false
@@ -533,7 +529,7 @@ fun LockScreen() {
                                 }
                                 UnlockResult.LockedDuringUnlock -> {
                                     recoveryLoading = false
-                                    recoveryError = "Vault locked during unlock. Try again."
+                                    recoveryError = context.getString(R.string.loc_lock_locked_during_unlock)
                                 }
                             }
                         }
@@ -545,13 +541,13 @@ fun LockScreen() {
                             strokeWidth = 2.dp
                         )
                     } else {
-                        Text("Unlock")
+                        Text(stringResource(R.string.loc_lock_unlock))
                     }
                 }
             },
             dismissButton = {
                 TextButton(onClick = { recoveryOpen = false }, enabled = !recoveryLoading) {
-                    Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.loc_lock_cancel), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         )

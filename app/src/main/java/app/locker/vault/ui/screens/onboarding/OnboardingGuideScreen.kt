@@ -51,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -120,7 +121,7 @@ fun OnboardingGuideScreen(
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        "Locker",
+                        stringResource(R.string.app_name),
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontWeight = FontWeight.ExtraBold,
                             letterSpacing = (-0.3).sp
@@ -129,7 +130,7 @@ fun OnboardingGuideScreen(
                     )
                     Spacer(Modifier.weight(1f))
                     TextButton(onClick = onFinish) {
-                        Text("Skip", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.loc_onboard_guide_skip), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
 
@@ -192,11 +193,11 @@ fun OnboardingGuideScreen(
                                 .weight(1f)
                                 .height(58.dp)
                         ) {
-                            Text("Back")
+                            Text(stringResource(R.string.loc_onboard_back))
                         }
                     }
                     PrimaryButton(
-                        text = if (page == GUIDE_PAGES - 1) "Start using Locker" else "Next",
+                        text = if (page == GUIDE_PAGES - 1) stringResource(R.string.loc_onboard_guide_start) else stringResource(R.string.loc_onboard_guide_next),
                         onClick = {
                             if (page == GUIDE_PAGES - 1) {
                                 onFinish()
@@ -257,8 +258,8 @@ private fun GuidePage(
 private fun GuideFeaturesPage() {
     val app = LocalAppContainer.current
     GuidePage(
-        title = "Everything private, in one place",
-        subtitle = "Locker keeps your secrets, notes, photos and files encrypted on this phone."
+        title = stringResource(R.string.loc_onboard_guide_private_title),
+        subtitle = stringResource(R.string.loc_onboard_guide_private_body)
     ) {
         Surface(
             shape = RoundedCornerShape(28.dp),
@@ -277,21 +278,21 @@ private fun GuideFeaturesPage() {
                 )
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    if (app.isSampleOnly) "DEMO VAULT · sample data" else "Your vault, your device",
+                    if (app.isSampleOnly) stringResource(R.string.loc_onboard_guide_demo) else stringResource(R.string.loc_onboard_guide_real_vault),
                     style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.sp),
                     color = MaterialTheme.colorScheme.primary
                 )
             }
         }
         Spacer(Modifier.height(14.dp))
-        GuideFeature(Icons.Rounded.Key, BrandViolet, "Passwords & logins", "Save logins, one-time codes and autofill them in other apps.")
-        GuideFeature(Icons.Rounded.StickyNote2, BrandBlue, "Notes & things", "Encrypted notes, IDs and real-world items you want to find later.")
-        GuideFeature(Icons.Rounded.Image, BrandMint, "Photos & videos", "A private gallery with albums, zoom, a timeline rail and details.")
-        GuideFeature(Icons.Rounded.Description, BrandAmber, "Files, scans & voice", "Documents, scanned PDFs and voice memos, all encrypted.")
-        GuideFeature(Icons.Rounded.Archive, BrandViolet, "Backups that restore", "Create encrypted snapshots and restore them on a new phone.")
+        GuideFeature(Icons.Rounded.Key, BrandViolet, stringResource(R.string.loc_onboard_guide_passwords_title), stringResource(R.string.loc_onboard_guide_passwords_body))
+        GuideFeature(Icons.Rounded.StickyNote2, BrandBlue, stringResource(R.string.loc_onboard_guide_notes_title), stringResource(R.string.loc_onboard_guide_notes_body))
+        GuideFeature(Icons.Rounded.Image, BrandMint, stringResource(R.string.loc_onboard_guide_photos_title), stringResource(R.string.loc_onboard_guide_photos_body))
+        GuideFeature(Icons.Rounded.Description, BrandAmber, stringResource(R.string.loc_onboard_guide_files_title), stringResource(R.string.loc_onboard_guide_files_body))
+        GuideFeature(Icons.Rounded.Archive, BrandViolet, stringResource(R.string.loc_onboard_guide_backups_title), stringResource(R.string.loc_onboard_guide_backups_body))
         Spacer(Modifier.height(12.dp))
         Text(
-            "Add anything with the + button. Use the search field to find it again.",
+            stringResource(R.string.loc_onboard_guide_add_search_hint),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -347,8 +348,8 @@ private fun GuideThemesPage(
     onFollowSystem: () -> Unit
 ) {
     GuidePage(
-        title = "Pick a look",
-        subtitle = "Themes change the whole app instantly. You can switch again in Settings → Appearance."
+        title = stringResource(R.string.loc_onboard_guide_appearance_title),
+        subtitle = stringResource(R.string.loc_onboard_guide_appearance_body)
     ) {
         Surface(
             onClick = onFollowSystem,
@@ -372,7 +373,7 @@ private fun GuideThemesPage(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    "Follow system light / dark",
+                    stringResource(R.string.loc_onboard_guide_follow_system),
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -405,7 +406,7 @@ private fun GuideThemesPage(
         }
         Spacer(Modifier.height(6.dp))
         Text(
-            "Tip: Appearance also has custom themes, true black for OLED screens and a wallpaper-based colour option.",
+            stringResource(R.string.loc_onboard_guide_appearance_tip),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -479,8 +480,8 @@ private fun GuidePrivacyPage() {
         ShareMetadata.videoDefaults(settings).isEmpty()
 
     GuidePage(
-        title = "Private by design",
-        subtitle = "There is no account and no server. Your vault is encrypted before anything is written to disk."
+        title = stringResource(R.string.loc_onboard_guide_privacy_title),
+        subtitle = stringResource(R.string.loc_onboard_guide_privacy_body)
     ) {
         Surface(
             shape = RoundedCornerShape(24.dp),
@@ -489,36 +490,36 @@ private fun GuidePrivacyPage() {
         ) {
             Column(Modifier.padding(16.dp)) {
                 Text(
-                    "When you share photos and videos",
+                    stringResource(R.string.loc_onboard_guide_share_title),
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Spacer(Modifier.height(3.dp))
                 Text(
-                    "Choose what happens to location, camera, date and tag details. You can change this later in Privacy > Sharing.",
+                    stringResource(R.string.loc_onboard_guide_share_body),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.height(8.dp))
                 ShareModeOption(
-                    "Ask every time",
-                    "You pick what to remove before each share.",
+                    stringResource(R.string.loc_onboard_guide_share_ask),
+                    stringResource(R.string.loc_onboard_guide_share_ask_body),
                     askMode
                 ) {
                     app.preferences.setSharePhotoDefaults(true, photoFields)
                     app.preferences.setShareVideoDefaults(true, videoFields)
                 }
                 ShareModeOption(
-                    "Remove all details",
-                    "Shared copies have no location, date, camera or tags.",
+                    stringResource(R.string.loc_onboard_guide_share_remove),
+                    stringResource(R.string.loc_onboard_guide_share_remove_body),
                     removeAll
                 ) {
                     app.preferences.setSharePhotoDefaults(false, photoFields)
                     app.preferences.setShareVideoDefaults(false, videoFields)
                 }
                 ShareModeOption(
-                    "Keep details",
-                    "Shared copies keep their original details.",
+                    stringResource(R.string.loc_onboard_guide_share_keep),
+                    stringResource(R.string.loc_onboard_guide_share_keep_body),
                     keepAll
                 ) {
                     app.preferences.setSharePhotoDefaults(false, emptySet())
@@ -530,36 +531,36 @@ private fun GuidePrivacyPage() {
         GuideFeature(
             Icons.Rounded.Lock,
             BrandMint,
-            "Encrypted on this device",
-            "AES-256-GCM protects every item and file; Argon2id protects your password."
+            stringResource(R.string.loc_onboard_guide_encrypt_title),
+            stringResource(R.string.loc_onboard_guide_encrypt_body)
         )
         GuideFeature(
             Icons.Rounded.WifiOff,
             BrandBlue,
-            "No account, no tracking",
-            "Network use is off unless you turn it on for updates or backups. Your vault contents are never uploaded."
+            stringResource(R.string.loc_onboard_guide_tracking_title),
+            stringResource(R.string.loc_onboard_guide_tracking_body)
         )
         GuideFeature(
             Icons.Rounded.VisibilityOff,
             BrandViolet,
-            "Screens stay private",
-            "Screenshots are blocked by default and the app preview in Recents stays blank."
+            stringResource(R.string.loc_onboard_guide_recents_title),
+            stringResource(R.string.loc_onboard_guide_recents_body)
         )
         GuideFeature(
             Icons.Rounded.Lock,
             BrandAmber,
-            "Locks itself",
-            "Auto-lock after a minute, lock on screen-off, and optional fingerprint unlock."
+            stringResource(R.string.loc_onboard_guide_autolock_title),
+            stringResource(R.string.loc_onboard_guide_autolock_body)
         )
         GuideFeature(
             Icons.Rounded.Fingerprint,
             BrandViolet,
-            "Extra gates",
-            "Lock a collection or a single item behind your fingerprint as well."
+            stringResource(R.string.loc_onboard_guide_extra_gates_title),
+            stringResource(R.string.loc_onboard_guide_extra_gates_body)
         )
         Spacer(Modifier.height(4.dp))
         Text(
-            "Updates and automatic backups are opt-in from the drawer's Internet switch. Your vault contents are never included in either.",
+            stringResource(R.string.loc_onboard_guide_internet_switch),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -612,7 +613,7 @@ private fun ShareModeOption(
             if (selected) {
                 Icon(
                     Icons.Rounded.Check,
-                    contentDescription = "Selected",
+                    contentDescription = stringResource(R.string.loc_onboard_guide_selected),
                     tint = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.size(18.dp)
                 )
@@ -628,8 +629,8 @@ private fun GuideWhatsNewPage(
 ) {
     val release = newReleases.lastOrNull() ?: WhatsNew.all().lastOrNull()
     GuidePage(
-        title = "You're all set",
-        subtitle = "Here is what this version brings. The full changelog is in About → What's new."
+        title = stringResource(R.string.loc_onboard_guide_ready_title),
+        subtitle = stringResource(R.string.loc_onboard_guide_ready_body)
     ) {
         if (release != null) {
             Surface(
@@ -639,7 +640,7 @@ private fun GuideWhatsNewPage(
             ) {
                 Column(Modifier.padding(16.dp)) {
                     Text(
-                        "Locker ${release.versionName}",
+                        stringResource(R.string.loc_onboard_guide_release_version, release.versionName),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -702,12 +703,12 @@ private fun GuideWhatsNewPage(
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
-                        "Community & support",
+                        stringResource(R.string.loc_onboard_guide_support_title),
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        "Ideas, bug reports, Telegram and the source code.",
+                        stringResource(R.string.loc_onboard_guide_support_body),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -716,7 +717,7 @@ private fun GuideWhatsNewPage(
         }
         Spacer(Modifier.height(14.dp))
         Text(
-            "You can replay this guide later from General → Show welcome guide.",
+            stringResource(R.string.loc_onboard_guide_replay),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,

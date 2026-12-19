@@ -46,11 +46,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.locker.vault.R
 import app.locker.vault.BuildConfig
 import app.locker.vault.core.Formatting
 import app.locker.vault.ui.components.IconTile
@@ -91,7 +94,7 @@ fun DrawerContent(
             IconButton(onClick = onClose) {
                 Icon(
                     Icons.Rounded.ArrowBack,
-                    contentDescription = "Close menu",
+                    contentDescription = stringResource(R.string.loc_home_close_menu),
                     tint = MaterialTheme.colorScheme.onSurface
                 )
             }
@@ -125,7 +128,7 @@ fun DrawerContent(
             IconButton(onClick = onSearch) {
                 Icon(
                     Icons.Rounded.Search,
-                    contentDescription = "Search vault",
+                    contentDescription = stringResource(R.string.loc_home_search_vault),
                     tint = MaterialTheme.colorScheme.onSurface
                 )
             }
@@ -145,14 +148,14 @@ fun DrawerContent(
                 HalfCard(
                     icon = Icons.Rounded.Folder,
                     tint = BrandMint,
-                    title = "Collections",
+                    title = stringResource(R.string.loc_home_collections),
                     onClick = { onNavigate(Routes.COLLECTIONS) },
                     modifier = Modifier.weight(1f)
                 )
                 HalfCard(
                     icon = Icons.Rounded.Delete,
                     tint = BrandCoral,
-                    title = "Trash",
+                    title = stringResource(R.string.loc_home_trash),
                     onClick = { onNavigate(Routes.TRASH) },
                     modifier = Modifier.weight(1f)
                 )
@@ -160,12 +163,12 @@ fun DrawerContent(
             Spacer(Modifier.height(18.dp))
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                DrawerRow(Icons.Rounded.Person, "Account", { onNavigate(Routes.ACCOUNT) })
-                DrawerRow(Icons.Rounded.UploadFile, "Import", { onNavigate(Routes.IMPORT) })
-                DrawerRow(Icons.Rounded.Sell, "Tags", { onNavigate(Routes.TAGS) })
-                DrawerRow(Icons.Rounded.Archive, "Archive", { onNavigate(Routes.ARCHIVE) })
-                DrawerRow(Icons.Rounded.PhotoLibrary, "Photos", { onNavigate(Routes.GALLERY) })
-                DrawerRow(Icons.Rounded.Settings, "Settings", { onNavigate(Routes.SETTINGS) })
+                DrawerRow(Icons.Rounded.Person, R.string.loc_home_account, { onNavigate(Routes.ACCOUNT) })
+                DrawerRow(Icons.Rounded.UploadFile, R.string.loc_home_import, { onNavigate(Routes.IMPORT) })
+                DrawerRow(Icons.Rounded.Sell, R.string.loc_home_tags, { onNavigate(Routes.TAGS) })
+                DrawerRow(Icons.Rounded.Archive, R.string.loc_home_archive, { onNavigate(Routes.ARCHIVE) })
+                DrawerRow(Icons.Rounded.PhotoLibrary, R.string.loc_home_photos, { onNavigate(Routes.GALLERY) })
+                DrawerRow(Icons.Rounded.Settings, R.string.loc_home_settings, { onNavigate(Routes.SETTINGS) })
             }
 
             Spacer(Modifier.height(12.dp))
@@ -190,15 +193,15 @@ fun DrawerContent(
                     Spacer(Modifier.width(11.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
-                            if (networkEnabled) "Internet on" else "Internet off",
+                            if (networkEnabled) stringResource(R.string.loc_home_internet_on) else stringResource(R.string.loc_home_internet_off),
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
                             if (networkEnabled) {
-                                "Updates and cloud backup can use the network."
+                                stringResource(R.string.loc_home_network_enabled)
                             } else {
-                                "Tap to allow update checks and cloud backup."
+                                stringResource(R.string.loc_home_network_disabled)
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -231,12 +234,12 @@ fun DrawerContent(
                         Spacer(Modifier.width(9.dp))
                         Column(Modifier.weight(1f)) {
                             Text(
-                                "TEMPORARY VAULT",
+                                stringResource(R.string.loc_home_temporary_vault_heading),
                                 style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.1.sp),
                                 color = BrandAmber
                             )
                             Text(
-                                "Default password · tap to change",
+                                stringResource(R.string.loc_home_change_default_password),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -261,7 +264,7 @@ fun DrawerContent(
                     )
                     Spacer(Modifier.width(12.dp))
                     Text(
-                        "Lock vault now",
+                        stringResource(R.string.loc_home_lock_now),
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -269,7 +272,8 @@ fun DrawerContent(
             }
             Spacer(Modifier.height(12.dp))
             Text(
-                "Locker ${BuildConfig.VERSION_NAME} · ${if (networkEnabled) "Internet on" else "Offline by default"}",
+                stringResource(R.string.loc_home_version_network, BuildConfig.VERSION_NAME, if (networkEnabled) stringResource(R.string.loc_home_internet_on)
+                else stringResource(R.string.loc_home_offline_by_default)),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
                 modifier = Modifier
@@ -310,7 +314,7 @@ private fun StatsCard(itemCount: Int, totalBytes: Long) {
         ) {
             Column {
                 Text(
-                    "Items stored",
+                    stringResource(R.string.loc_home_items_stored),
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -326,7 +330,7 @@ private fun StatsCard(itemCount: Int, totalBytes: Long) {
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        if (itemCount == 1) "item" else "items",
+                        pluralStringResource(R.plurals.loc_home_drawer_item_word, itemCount),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(bottom = 6.dp)
@@ -355,9 +359,9 @@ private fun StatsCard(itemCount: Int, totalBytes: Long) {
                 Spacer(Modifier.height(9.dp))
                 Text(
                     if (totalBytes > 0) {
-                        "${Formatting.bytes(totalBytes)} encrypted on this device"
+                        stringResource(R.string.loc_home_bytes_encrypted, Formatting.bytes(totalBytes))
                     } else {
-                        "All items encrypted on this device"
+                        stringResource(R.string.loc_home_all_items_encrypted)
                     },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
@@ -402,12 +406,12 @@ private fun HalfCard(
 @Composable
 private fun DrawerRow(
     icon: ImageVector,
-    title: String,
+    @androidx.annotation.StringRes titleRes: Int,
     onClick: () -> Unit
 ) {
-    val tint = when (title) {
-        "Settings" -> BrandBlue
-        "Account" -> BrandMint
+    val tint = when (titleRes) {
+        R.string.loc_home_settings -> BrandBlue
+        R.string.loc_home_account -> BrandMint
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
     LockerCard(
@@ -420,7 +424,7 @@ private fun DrawerRow(
             IconTile(icon = icon, tint = tint, size = 38.dp, iconSize = 19.dp)
             Spacer(Modifier.width(13.dp))
             Text(
-                title,
+                stringResource(titleRes),
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f)

@@ -28,11 +28,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.locker.vault.R
 import app.locker.vault.core.DisguiseManager
 import app.locker.vault.core.DeviceIntegrity
 import app.locker.vault.ui.LocalAppContainer
@@ -57,37 +59,42 @@ fun SecurityHubScreen(
     val settings by app.preferences.settings.collectAsStateWithLifecycle()
     val deviceRooted = remember { DeviceIntegrity.isProbablyRooted() }
 
-    val unlockValue = buildString {
-        append(if (settings.biometricEnabled) "Biometrics on" else "Password")
-        append(" · ")
-        append(autoLockSummary(settings.autoLockSeconds))
-    }
-    val privacyValue = if (settings.blockScreenshots) {
-        "Screenshots blocked"
+    val unlockType = stringResource(
+        if (settings.biometricEnabled) R.string.loc_settings_security_biometrics_on else R.string.loc_settings_security_password
+    )
+    val unlockValue = stringResource(
+        R.string.loc_settings_security_unlock_summary,
+        unlockType,
+        autoLockSummary(settings.autoLockSeconds)
+    )
+    val privacyValue = stringResource(
+        if (settings.blockScreenshots) R.string.loc_settings_security_screenshots_blocked
+        else R.string.loc_settings_security_screenshots_allowed
+    )
+    val decoyParts = listOfNotNull(
+        if (settings.disguiseMode != DisguiseManager.ID_NONE) disguiseLabel(settings.disguiseMode) else null,
+        if (settings.duressVerifier.isNotBlank()) stringResource(R.string.loc_settings_security_duress_on) else null,
+        if (settings.hiddenVerifier.isNotBlank()) stringResource(R.string.loc_settings_security_hidden_on) else null
+    )
+    val decoyValue = if (decoyParts.isEmpty()) {
+        stringResource(R.string.loc_settings_security_off)
     } else {
-        "Screenshots allowed"
+        decoyParts.joinToString(" · ")
     }
-    val decoyValue = buildList {
-        if (settings.disguiseMode != DisguiseManager.ID_NONE) {
-            add(DisguiseManager.labelFor(settings.disguiseMode))
-        }
-        if (settings.duressVerifier.isNotBlank()) add("Duress on")
-        if (settings.hiddenVerifier.isNotBlank()) add("Hidden on")
-    }.joinToString(" · ").ifBlank { "Off" }
     val advancedValue = if (settings.wipeAfterAttempts == 0) {
-        "Wipe off"
+        stringResource(R.string.loc_settings_security_wipe_off)
     } else {
-        "Wipe after ${settings.wipeAfterAttempts} tries"
+        stringResource(R.string.loc_settings_security_wipe_after_tries, settings.wipeAfterAttempts)
     }
 
-    SettingsScaffold(title = "Security", onBack = onBack) {
+    SettingsScaffold(title = stringResource(R.string.loc_settings_hub_security), onBack = onBack) {
         Spacer(Modifier.height(6.dp))
         if (deviceRooted) {
             InfoBanner(
                 icon = Icons.Rounded.Warning,
                 tint = BrandCoral,
-                title = "Modified system detected",
-                text = "Screenshot blocking and Keystore protections are weaker on this phone. Vault encryption still applies."
+                title = stringResource(R.string.loc_settings_security_modified_system),
+                text = stringResource(R.string.loc_settings_security_modified_system_detail)
             )
             Spacer(Modifier.height(10.dp))
         }
@@ -107,12 +114,12 @@ fun SecurityHubScreen(
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
-                        "Vault protected",
+                        stringResource(R.string.loc_settings_security_vault_protected),
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        "AES-256-GCM · Argon2id · key only in memory",
+                        stringResource(R.string.loc_settings_security_vault_protected_detail),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -123,9 +130,9 @@ fun SecurityHubScreen(
         if (settings.recoveryUsed) {
             Spacer(Modifier.height(10.dp))
             ActionBanner(
-                title = "Recovery access is active",
-                text = "Set a fresh password. Your recovery key stays valid.",
-                action = "Set password",
+                title = stringResource(R.string.loc_settings_security_recovery_active),
+                text = stringResource(R.string.loc_settings_security_recovery_active_detail),
+                action = stringResource(R.string.loc_settings_security_set_password),
                 onClick = onOpenUnlock
             )
         }
@@ -133,19 +140,19 @@ fun SecurityHubScreen(
         if (settings.trialVault && !app.isDecoyActive && !app.isHiddenActive) {
             Spacer(Modifier.height(10.dp))
             ActionBanner(
-                title = "Temporary vault",
-                text = "The password is still the public default.",
-                action = "Change it",
+                title = stringResource(R.string.loc_settings_security_temporary_vault),
+                text = stringResource(R.string.loc_settings_security_temporary_vault_detail),
+                action = stringResource(R.string.loc_settings_security_change_it),
                 onClick = onOpenUnlock
             )
         }
 
-        SettingsSectionTitle("Protection")
+        SettingsSectionTitle(stringResource(R.string.loc_settings_security_protection))
         HubRow(
             icon = Icons.Rounded.Fingerprint,
             tint = BrandBlue,
-            title = "Unlock & lock",
-            subtitle = "Password, biometrics and auto-lock.",
+            title = stringResource(R.string.loc_settings_security_unlock_and_lock),
+            subtitle = stringResource(R.string.loc_settings_security_unlock_and_lock_detail),
             value = unlockValue,
             onClick = onOpenUnlock
         )
@@ -153,8 +160,8 @@ fun SecurityHubScreen(
         HubRow(
             icon = Icons.Rounded.VisibilityOff,
             tint = BrandCoral,
-            title = "Privacy",
-            subtitle = "Screenshots, clipboard and autofill.",
+            title = stringResource(R.string.loc_settings_security_privacy),
+            subtitle = stringResource(R.string.loc_settings_security_privacy_detail),
             value = privacyValue,
             onClick = onOpenPrivacy
         )
@@ -162,8 +169,8 @@ fun SecurityHubScreen(
         HubRow(
             icon = Icons.Rounded.Tune,
             tint = BrandViolet,
-            title = "Disguise & decoy",
-            subtitle = "Launcher disguise, duress and hidden vault.",
+            title = stringResource(R.string.loc_settings_security_disguise),
+            subtitle = stringResource(R.string.loc_settings_security_disguise_detail),
             value = decoyValue,
             onClick = onOpenDecoy
         )
@@ -171,17 +178,17 @@ fun SecurityHubScreen(
         HubRow(
             icon = Icons.Rounded.Key,
             tint = BrandAmber,
-            title = "Recovery",
-            subtitle = "View, rotate, print or split your key.",
-            value = "View",
+            title = stringResource(R.string.loc_settings_security_recovery),
+            subtitle = stringResource(R.string.loc_settings_security_recovery_detail),
+            value = stringResource(R.string.loc_settings_security_view),
             onClick = onOpenRecovery
         )
         Spacer(Modifier.height(8.dp))
         HubRow(
             icon = Icons.Rounded.Warning,
             tint = BrandAmber,
-            title = "Advanced",
-            subtitle = "Failed-attempt wipe and vault erase.",
+            title = stringResource(R.string.loc_settings_security_advanced),
+            subtitle = stringResource(R.string.loc_settings_security_advanced_detail),
             value = advancedValue,
             onClick = onOpenAdvanced
         )
@@ -289,11 +296,19 @@ private fun ActionBanner(
     }
 }
 
+@Composable
 private fun autoLockSummary(seconds: Int): String = when (seconds) {
-    0 -> "Immediate"
-    30 -> "30s"
-    60 -> "1m"
-    300 -> "5m"
-    900 -> "15m"
-    else -> "${seconds}s"
+    0 -> stringResource(R.string.loc_settings_security_auto_lock_immediate)
+    60, 300, 900 -> stringResource(R.string.loc_settings_security_auto_lock_minutes, seconds / 60)
+    else -> stringResource(R.string.loc_settings_security_auto_lock_seconds, seconds)
 }
+
+@Composable
+private fun disguiseLabel(id: String): String = stringResource(
+    when (id) {
+        DisguiseManager.ID_CALCULATOR -> R.string.alias_calculator
+        DisguiseManager.ID_CALENDAR -> R.string.alias_calendar
+        DisguiseManager.ID_NOTES -> R.string.alias_notes
+        else -> R.string.app_name
+    }
+)

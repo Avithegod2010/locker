@@ -1,5 +1,6 @@
 package app.locker.vault.ui.screens.settings
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,9 +40,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.locker.vault.R
 import app.locker.vault.ui.components.EmptyState
 import app.locker.vault.ui.components.IconTile
 import app.locker.vault.ui.components.LockerCard
@@ -54,7 +58,7 @@ import app.locker.vault.ui.theme.BrandMint
 import app.locker.vault.ui.theme.BrandViolet
 
 private data class SettingsEntry(
-    val section: String,
+    @StringRes val section: Int,
     val title: String,
     val subtitle: String,
     val icon: ImageVector,
@@ -63,11 +67,12 @@ private data class SettingsEntry(
     val route: String
 )
 
-private val settingsEntries = listOf(
+@Composable
+private fun localizedSettingsEntries() = listOf(
     SettingsEntry(
-        section = "Preferences",
-        title = "Security",
-        subtitle = "Passwords, biometrics, auto-lock and duress.",
+        section = R.string.loc_settings_hub_section_preferences,
+        title = stringResource(R.string.loc_settings_hub_security),
+        subtitle = stringResource(R.string.loc_settings_hub_security_description),
         icon = Icons.Rounded.Shield,
         tint = BrandBlue,
         keywords = listOf(
@@ -77,9 +82,9 @@ private val settingsEntries = listOf(
         route = Routes.SECURITY
     ),
     SettingsEntry(
-        section = "Preferences",
-        title = "Appearance",
-        subtitle = "Themes, dark mode and colour.",
+        section = R.string.loc_settings_hub_section_preferences,
+        title = stringResource(R.string.loc_settings_hub_appearance),
+        subtitle = stringResource(R.string.loc_settings_hub_appearance_description),
         icon = Icons.Rounded.Palette,
         tint = BrandViolet,
         keywords = listOf(
@@ -88,9 +93,9 @@ private val settingsEntries = listOf(
         route = Routes.APPEARANCE
     ),
     SettingsEntry(
-        section = "Preferences",
-        title = "General",
-        subtitle = "Sorting, home layout and storage.",
+        section = R.string.loc_settings_hub_section_preferences,
+        title = stringResource(R.string.loc_settings_hub_general),
+        subtitle = stringResource(R.string.loc_settings_hub_general_description),
         icon = Icons.Rounded.Settings,
         tint = BrandAmber,
         keywords = listOf(
@@ -100,27 +105,27 @@ private val settingsEntries = listOf(
         route = Routes.GENERAL
     ),
     SettingsEntry(
-        section = "Data",
-        title = "Backup & restore",
-        subtitle = "Encrypted backups, export and restore.",
+        section = R.string.loc_settings_hub_section_data,
+        title = stringResource(R.string.loc_settings_hub_backup_restore),
+        subtitle = stringResource(R.string.loc_settings_hub_backup_restore_description),
         icon = Icons.Rounded.Archive,
         tint = BrandMint,
         keywords = listOf("backup", "restore", "export", "archive", "save"),
         route = Routes.BACKUP
     ),
     SettingsEntry(
-        section = "Data",
-        title = "Password health",
-        subtitle = "Find weak, reused and old passwords.",
+        section = R.string.loc_settings_hub_section_data,
+        title = stringResource(R.string.loc_settings_hub_password_health),
+        subtitle = stringResource(R.string.loc_settings_hub_password_health_description),
         icon = Icons.Rounded.Key,
         tint = BrandCoral,
         keywords = listOf("password", "weak", "reused", "old", "health", "audit", "expiry"),
         route = Routes.PASSWORD_HEALTH
     ),
     SettingsEntry(
-        section = "Data",
-        title = "Import",
-        subtitle = "Contacts, notes and passwords in separate tabs, with preview.",
+        section = R.string.loc_settings_hub_section_data,
+        title = stringResource(R.string.loc_settings_hub_import),
+        subtitle = stringResource(R.string.loc_settings_hub_import_description),
         icon = Icons.Rounded.UploadFile,
         tint = BrandMint,
         keywords = listOf(
@@ -130,9 +135,9 @@ private val settingsEntries = listOf(
         route = Routes.IMPORT
     ),
     SettingsEntry(
-        section = "App",
-        title = "About",
-        subtitle = "Version, updates, diagnostics and support.",
+        section = R.string.loc_settings_hub_section_app,
+        title = stringResource(R.string.loc_settings_hub_about),
+        subtitle = stringResource(R.string.loc_settings_hub_about_description),
         icon = Icons.Rounded.Info,
         tint = BrandBlue,
         keywords = listOf(
@@ -151,149 +156,186 @@ private data class SettingShortcut(
 )
 
 /** Individual settings inside a screen, so search can find "clipboard" and similar terms. */
-private val settingShortcuts = listOf(
+@Composable
+private fun localizedSettingShortcuts() = listOf(
     SettingShortcut(
-        "Clear clipboard", "Security · Privacy", Routes.SECURITY_PRIVACY,
+        stringResource(R.string.loc_settings_shortcut_clear_clipboard),
+        stringResource(R.string.loc_settings_location_security_privacy), Routes.SECURITY_PRIVACY,
         listOf("clipboard", "clear", "copy", "paste", "timeout", "password")
     ),
     SettingShortcut(
-        "Clipboard timeout", "Security · Privacy", Routes.SECURITY_PRIVACY,
+        stringResource(R.string.loc_settings_shortcut_clipboard_timeout),
+        stringResource(R.string.loc_settings_location_security_privacy), Routes.SECURITY_PRIVACY,
         listOf("clipboard", "timeout", "seconds", "minutes", "clear")
     ),
     SettingShortcut(
-        "Prevent screenshots", "Security · Privacy", Routes.SECURITY_PRIVACY,
+        stringResource(R.string.loc_settings_shortcut_prevent_screenshots),
+        stringResource(R.string.loc_settings_location_security_privacy), Routes.SECURITY_PRIVACY,
         listOf("screenshot", "screen", "protect", "recents", "privacy")
     ),
     SettingShortcut(
-        "Autofill in other apps", "Security · Privacy", Routes.SECURITY_PRIVACY,
+        stringResource(R.string.loc_settings_shortcut_autofill_in_other_apps),
+        stringResource(R.string.loc_settings_location_security_privacy), Routes.SECURITY_PRIVACY,
         listOf("autofill", "fill", "logins", "keyboard")
     ),
     SettingShortcut(
-        "Auto-lock", "Security · Unlock & lock", Routes.SECURITY_UNLOCK,
+        stringResource(R.string.loc_settings_shortcut_auto_lock),
+        stringResource(R.string.loc_settings_location_security_unlock_lock), Routes.SECURITY_UNLOCK,
         listOf("auto lock", "lock", "timeout", "background")
     ),
     SettingShortcut(
-        "Biometric unlock", "Security · Unlock & lock", Routes.SECURITY_UNLOCK,
+        stringResource(R.string.loc_settings_shortcut_biometric_unlock),
+        stringResource(R.string.loc_settings_location_security_unlock_lock), Routes.SECURITY_UNLOCK,
         listOf("biometric", "fingerprint", "face", "unlock")
     ),
     SettingShortcut(
-        "Change vault password", "Security · Unlock & lock", Routes.SECURITY_UNLOCK,
+        stringResource(R.string.loc_settings_shortcut_change_vault_password),
+        stringResource(R.string.loc_settings_location_security_unlock_lock), Routes.SECURITY_UNLOCK,
         listOf("password", "change", "vault")
     ),
     SettingShortcut(
-        "Lock vault now", "Security · Unlock & lock", Routes.SECURITY_UNLOCK,
+        stringResource(R.string.loc_settings_shortcut_lock_vault_now),
+        stringResource(R.string.loc_settings_location_security_unlock_lock), Routes.SECURITY_UNLOCK,
         listOf("lock", "now", "key", "memory")
     ),
     SettingShortcut(
-        "Launcher disguise", "Security · Disguise & decoy", Routes.SECURITY_DECOY,
+        stringResource(R.string.loc_settings_shortcut_launcher_disguise),
+        stringResource(R.string.loc_settings_location_security_disguise_decoy), Routes.SECURITY_DECOY,
         listOf("disguise", "icon", "calculator", "calendar", "notes", "launcher")
     ),
     SettingShortcut(
-        "Disguise passcode", "Security · Disguise & decoy", Routes.SECURITY_DECOY,
+        stringResource(R.string.loc_settings_shortcut_disguise_passcode),
+        stringResource(R.string.loc_settings_location_security_disguise_decoy), Routes.SECURITY_DECOY,
         listOf("passcode", "disguise", "code", "calculator")
     ),
     SettingShortcut(
-        "Duress password", "Security · Disguise & decoy", Routes.SECURITY_DECOY,
+        stringResource(R.string.loc_settings_shortcut_duress_password),
+        stringResource(R.string.loc_settings_location_security_disguise_decoy), Routes.SECURITY_DECOY,
         listOf("duress", "decoy", "fake", "password")
     ),
     SettingShortcut(
-        "Hidden vault", "Security · Disguise & decoy", Routes.SECURITY_DECOY,
+        stringResource(R.string.loc_settings_shortcut_hidden_vault),
+        stringResource(R.string.loc_settings_location_security_disguise_decoy), Routes.SECURITY_DECOY,
         listOf("hidden", "vault", "travel", "space")
     ),
     SettingShortcut(
-        "View recovery key", "Security · Recovery", Routes.SECURITY_RECOVERY,
+        stringResource(R.string.loc_settings_shortcut_view_recovery_key),
+        stringResource(R.string.loc_settings_location_security_recovery), Routes.SECURITY_RECOVERY,
         listOf("recovery", "key", "view", "code")
     ),
     SettingShortcut(
-        "Rotate recovery key", "Security · Recovery", Routes.SECURITY_RECOVERY,
+        stringResource(R.string.loc_settings_shortcut_rotate_recovery_key),
+        stringResource(R.string.loc_settings_location_security_recovery), Routes.SECURITY_RECOVERY,
         listOf("recovery", "rotate", "new key", "code")
     ),
     SettingShortcut(
-        "Save recovery kit", "Security · Recovery", Routes.SECURITY_RECOVERY,
+        stringResource(R.string.loc_settings_shortcut_save_recovery_kit),
+        stringResource(R.string.loc_settings_location_security_recovery), Routes.SECURITY_RECOVERY,
         listOf("recovery", "kit", "pdf", "print")
     ),
     SettingShortcut(
-        "Split recovery key", "Security · Recovery", Routes.SECURITY_RECOVERY,
+        stringResource(R.string.loc_settings_shortcut_split_recovery_key),
+        stringResource(R.string.loc_settings_location_security_recovery), Routes.SECURITY_RECOVERY,
         listOf("recovery", "shares", "split", "shamir", "2-of-3")
     ),
     SettingShortcut(
-        "Erase after failed attempts", "Security · Advanced", Routes.SECURITY_ADVANCED,
+        stringResource(R.string.loc_settings_shortcut_erase_after_failed_attempts),
+        stringResource(R.string.loc_settings_location_security_advanced), Routes.SECURITY_ADVANCED,
         listOf("erase", "failed", "attempts", "wipe", "intrusion")
     ),
     SettingShortcut(
-        "Erase this vault", "Security · Advanced", Routes.SECURITY_ADVANCED,
+        stringResource(R.string.loc_settings_shortcut_erase_this_vault),
+        stringResource(R.string.loc_settings_location_security_advanced), Routes.SECURITY_ADVANCED,
         listOf("erase", "wipe", "delete", "vault", "danger")
     ),
     SettingShortcut(
-        "Sort items", "General · Browsing", Routes.GENERAL,
+        stringResource(R.string.loc_settings_shortcut_sort_items),
+        stringResource(R.string.loc_settings_location_general_browsing), Routes.GENERAL,
         listOf("sort", "order", "newest", "oldest", "name")
     ),
     SettingShortcut(
-        "Show folders only", "General · Browsing", Routes.GENERAL,
+        stringResource(R.string.loc_settings_shortcut_show_folders_only),
+        stringResource(R.string.loc_settings_location_general_browsing), Routes.GENERAL,
         listOf("folders", "layout", "home", "collections")
     ),
     SettingShortcut(
-        "Show photos in the item list", "General · Gallery", Routes.GENERAL,
+        stringResource(R.string.loc_settings_shortcut_show_photos_in_the_item_list),
+        stringResource(R.string.loc_settings_location_general_gallery), Routes.GENERAL,
         listOf("photos", "videos", "gallery", "list", "sync", "media")
     ),
     SettingShortcut(
-        "Show welcome guide", "General · Help", Routes.GENERAL,
+        stringResource(R.string.loc_settings_shortcut_show_welcome_guide),
+        stringResource(R.string.loc_settings_location_general_help), Routes.GENERAL,
         listOf("welcome", "guide", "tour", "onboarding", "replay", "help")
     ),
     SettingShortcut(
-        "Blur photo previews", "General · Gallery", Routes.GENERAL,
+        stringResource(R.string.loc_settings_shortcut_blur_photo_previews),
+        stringResource(R.string.loc_settings_location_general_gallery), Routes.GENERAL,
         listOf("blur", "preview", "thumbnails", "gallery", "privacy", "media")
     ),
     SettingShortcut(
-        "Auto-delete trash", "General · Storage", Routes.GENERAL,
+        stringResource(R.string.loc_settings_shortcut_auto_delete_trash),
+        stringResource(R.string.loc_settings_location_general_storage), Routes.GENERAL,
         listOf("trash", "delete", "storage", "30 days", "purge")
     ),
     SettingShortcut(
-        "True black", "Appearance · Options", Routes.APPEARANCE,
+        stringResource(R.string.loc_settings_shortcut_true_black),
+        stringResource(R.string.loc_settings_location_appearance_options), Routes.APPEARANCE,
         listOf("amoled", "black", "oled", "true black", "battery")
     ),
     SettingShortcut(
-        "Use wallpaper colours", "Appearance · Options", Routes.APPEARANCE,
+        stringResource(R.string.loc_settings_shortcut_use_wallpaper_colours),
+        stringResource(R.string.loc_settings_location_appearance_options), Routes.APPEARANCE,
         listOf("material you", "wallpaper", "dynamic", "colors", "colours")
     ),
     SettingShortcut(
-        "Haptic feedback", "Appearance · Feedback", Routes.APPEARANCE,
+        stringResource(R.string.loc_settings_shortcut_haptic_feedback),
+        stringResource(R.string.loc_settings_location_appearance_feedback), Routes.APPEARANCE,
         listOf("haptic", "vibration", "feedback")
     ),
     SettingShortcut(
-        "Follow system", "Appearance", Routes.APPEARANCE,
+        stringResource(R.string.loc_settings_shortcut_follow_system),
+        stringResource(R.string.loc_settings_hub_appearance), Routes.APPEARANCE,
         listOf("system", "follow", "auto", "light", "dark", "mode")
     ),
     SettingShortcut(
-        "Create a theme", "Appearance · Your themes", Routes.APPEARANCE,
+        stringResource(R.string.loc_settings_shortcut_create_a_theme),
+        stringResource(R.string.loc_settings_location_appearance_your_themes), Routes.APPEARANCE,
         listOf("theme", "custom", "create", "color", "colour", "palette")
     ),
     SettingShortcut(
-        "Chrome autofill", "Security - Privacy", Routes.SECURITY_PRIVACY,
+        stringResource(R.string.loc_settings_shortcut_chrome_autofill),
+        stringResource(R.string.loc_settings_location_security_privacy_hyphen), Routes.SECURITY_PRIVACY,
         listOf("autofill", "chrome", "password manager", "fill", "logins")
     ),
     SettingShortcut(
-        "Import contacts, notes and passwords", "Import", Routes.IMPORT,
+        stringResource(R.string.loc_settings_shortcut_import_contacts_notes_and_passwords),
+        stringResource(R.string.loc_settings_hub_import), Routes.IMPORT,
         listOf("import", "contacts", "vcf", "notes", "passwords", "csv", "json")
     ),
     SettingShortcut(
-        "Back up now", "Backup & restore", Routes.BACKUP,
+        stringResource(R.string.loc_settings_shortcut_back_up_now),
+        stringResource(R.string.loc_settings_hub_backup_restore), Routes.BACKUP,
         listOf("backup", "now", "archive", "export")
     ),
     SettingShortcut(
-        "Restore from backup", "Backup & restore", Routes.BACKUP,
+        stringResource(R.string.loc_settings_shortcut_restore_from_backup),
+        stringResource(R.string.loc_settings_hub_backup_restore), Routes.BACKUP,
         listOf("restore", "backup", "locker file", "import")
     ),
     SettingShortcut(
-        "Backup folder", "Backup & restore", Routes.BACKUP,
+        stringResource(R.string.loc_settings_shortcut_backup_folder),
+        stringResource(R.string.loc_settings_hub_backup_restore), Routes.BACKUP,
         listOf("backup", "folder", "drive", "cloud", "snapshot")
     ),
     SettingShortcut(
-        "Check for updates", "About · Updates", Routes.UPDATER,
+        stringResource(R.string.loc_settings_shortcut_check_for_updates),
+        stringResource(R.string.loc_settings_location_about_updates), Routes.UPDATER,
         listOf("update", "version", "release", "new")
     ),
     SettingShortcut(
-        "Diagnostics", "About · Updates", Routes.DIAGNOSTICS,
+        stringResource(R.string.loc_settings_shortcut_diagnostics),
+        stringResource(R.string.loc_settings_location_about_updates), Routes.DIAGNOSTICS,
         listOf("diagnostics", "crash", "log", "build", "bug")
     )
 )
@@ -317,10 +359,12 @@ fun SettingsHubScreen(
     onOpenRoute: (String) -> Unit = {}
 ) {
     var query by rememberSaveable { mutableStateOf("") }
-    val results = remember(query) {
+    val settingsEntries = localizedSettingsEntries()
+    val settingShortcuts = localizedSettingShortcuts()
+    val results = remember(query, settingsEntries) {
         settingsEntries.filter { it.matches(query) }
     }
-    val shortcutResults = remember(query) {
+    val shortcutResults = remember(query, settingShortcuts) {
         settingShortcuts.filter { it.matches(query) }
     }
     val totalResults = results.size + shortcutResults.size
@@ -338,18 +382,19 @@ fun SettingsHubScreen(
         }
     }
 
-    SettingsScaffold(title = "Settings", onBack = onBack) {
+    SettingsScaffold(title = stringResource(R.string.loc_settings_hub_settings), onBack = onBack) {
         Spacer(Modifier.height(8.dp))
         LockerSearchField(
             query = query,
             onQueryChange = { query = it },
-            placeholder = "Search settings"
+            placeholder = stringResource(R.string.loc_settings_hub_search)
         )
         Spacer(Modifier.height(4.dp))
 
         if (query.isBlank()) {
+            LockerLanguagePreference()
             settingsEntries.groupBy { it.section }.forEach { (section, entries) ->
-                SettingsSectionTitle(section)
+                SettingsSectionTitle(stringResource(section))
                 entries.forEachIndexed { index, entry ->
                     if (index > 0) Spacer(Modifier.height(8.dp))
                     SettingsEntryRow(entry = entry, onClick = { open(entry) })
@@ -358,18 +403,18 @@ fun SettingsHubScreen(
         } else if (totalResults == 0) {
             EmptyState(
                 icon = Icons.Rounded.Search,
-                title = "No settings found",
-                subtitle = "Try \"clipboard\", \"theme\", \"backup\", or \"password\"."
+                title = stringResource(R.string.loc_settings_hub_search_empty),
+                subtitle = stringResource(R.string.loc_settings_hub_search_hint)
             )
             TextButton(
                 onClick = { query = "" },
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Clear search", color = MaterialTheme.colorScheme.primary)
+                Text(stringResource(R.string.loc_settings_hub_clear_search), color = MaterialTheme.colorScheme.primary)
             }
         } else {
             SettingsSectionTitle(
-                if (totalResults == 1) "1 result" else "$totalResults results"
+                pluralStringResource(R.plurals.loc_settings_hub_results, totalResults, totalResults)
             )
             results.forEachIndexed { index, entry ->
                 if (index > 0) Spacer(Modifier.height(8.dp))

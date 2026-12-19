@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="loc_lock_locked">الخزنة مقفلة</string>
+    <string name="loc_lock_welcome">مرحبًا بعودتك</string>
+    <string name="loc_lock_subtitle">افتح قفل خزنتك الخاصة</string>
+    <string name="loc_lock_password_prompt">أدخِل كلمة مرور الخزنة</string>
+    <string name="loc_lock_hide_password">إخفاء كلمة المرور</string>
+    <string name="loc_lock_show_password">إظهار كلمة المرور</string>
+    <string name="loc_lock_unlock_vault">فتح قفل الخزنة</string>
+    <string name="loc_lock_biometrics">استخدام المقاييس الحيوية</string>
+    <string name="loc_lock_recovery_key">استخدام مفتاح الاسترداد</string>
+    <string name="loc_lock_privacy">AES-256-GCM · يُحفظ المحتوى محليًا تلقائيًا</string>
+    <string name="loc_lock_recovery_description">أدخِل مفتاح الاسترداد الذي حفظته عند إنشاء الخزنة.</string>
+    <string name="loc_lock_unlock">فتح القفل</string>
+    <string name="loc_lock_cancel">إلغاء</string>
+    <string name="loc_lock_incorrect_password">كلمة المرور غير صحيحة. حاول مرة أخرى.</string>
+    <string name="loc_lock_incorrect_recovery_key">مفتاح الاسترداد لا يطابق هذه الخزنة.</string>
+    <string name="loc_lock_locked_during_unlock">أُقفلت الخزنة أثناء محاولة فتحها. حاول مرة أخرى.</string>
+    <string name="loc_lock_biometric_start_error">تعذّر بدء فتح القفل بالمقاييس الحيوية. استخدم كلمة مرورك.</string>
+    <string name="loc_lock_recovery_key_mismatch">هذا المفتاح لا يطابق الخزنة.</string>
+    <string name="loc_lock_trial">خزنة مؤقتة · %1$s</string>
+    <string name="loc_lock_auto_immediate">تُقفل تلقائيًا فورًا</string>
+    <string name="loc_lock_auto_30_seconds">تُقفل تلقائيًا بعد 30 ثانية</string>
+    <string name="loc_lock_auto_1_minute">تُقفل تلقائيًا بعد دقيقة واحدة</string>
+    <string name="loc_lock_auto_5_minutes">تُقفل تلقائيًا بعد 5 دقائق</string>
+    <string name="loc_lock_auto_15_minutes">تُقفل تلقائيًا بعد 15 دقيقة</string>
+    <string name="loc_lock_auto_seconds">تُقفل تلقائيًا بعد %1$d ث</string>
+</resources>

@@ -1,0 +1,28 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="loc_lock_locked">COFFRE-FORT VERROUILLÉ</string>
+    <string name="loc_lock_welcome">Bon retour</string>
+    <string name="loc_lock_subtitle">Déverrouillez votre coffre-fort privé</string>
+    <string name="loc_lock_password_prompt">Saisissez le mot de passe du coffre-fort</string>
+    <string name="loc_lock_hide_password">Masquer le mot de passe</string>
+    <string name="loc_lock_show_password">Afficher le mot de passe</string>
+    <string name="loc_lock_unlock_vault">Déverrouiller le coffre-fort</string>
+    <string name="loc_lock_biometrics">Utiliser la biométrie</string>
+    <string name="loc_lock_recovery_key">Utiliser la clé de récupération</string>
+    <string name="loc_lock_privacy">AES-256-GCM · Stocké localement par défaut</string>
+    <string name="loc_lock_recovery_description">Saisissez la clé de récupération que vous avez enregistrée lors de la création du coffre-fort.</string>
+    <string name="loc_lock_unlock">Déverrouiller</string>
+    <string name="loc_lock_cancel">Annuler</string>
+    <string name="loc_lock_incorrect_password">Mot de passe incorrect. Réessayez.</string>
+    <string name="loc_lock_incorrect_recovery_key">Cette clé de récupération ne correspond pas à ce coffre-fort.</string>
+    <string name="loc_lock_locked_during_unlock">Le coffre-fort s’est verrouillé pendant le déverrouillage. Réessayez.</string>
+    <string name="loc_lock_biometric_start_error">Impossible de lancer le déverrouillage biométrique. Utilisez votre mot de passe.</string>
+    <string name="loc_lock_recovery_key_mismatch">Cette clé ne correspond pas à ce coffre-fort.</string>
+    <string name="loc_lock_trial">Coffre-fort temporaire · %1$s</string>
+    <string name="loc_lock_auto_immediate">Verrouillage automatique immédiat</string>
+    <string name="loc_lock_auto_30_seconds">Verrouillage automatique après 30 secondes</string>
+    <string name="loc_lock_auto_1_minute">Verrouillage automatique après 1 minute</string>
+    <string name="loc_lock_auto_5_minutes">Verrouillage automatique après 5 minutes</string>
+    <string name="loc_lock_auto_15_minutes">Verrouillage automatique après 15 minutes</string>
+    <string name="loc_lock_auto_seconds">Verrouillage automatique après %1$d s</string>
+</resources>

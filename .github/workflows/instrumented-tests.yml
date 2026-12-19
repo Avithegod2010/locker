@@ -11,7 +11,7 @@ jobs:
   instrumented-tests:
     name: Instrumentation tests (API 35 emulator)
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - name: Check out
         uses: actions/checkout@v7

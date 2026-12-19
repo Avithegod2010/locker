@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Locker</string>
+    <string name="tile_lock">Kunci Locker</string>
+    <string name="shortcut_new_note">Catatan baru</string>
+    <string name="shortcut_new_secret">Rahasia baru</string>
+    <string name="shortcut_lock">Kunci brankas</string>
+    <string name="widget_name">Status Locker</string>
+    <string name="alias_calculator">Kalkulator</string>
+    <string name="alias_calendar">Kalender</string>
+    <string name="alias_notes">Catatan</string>
+</resources>

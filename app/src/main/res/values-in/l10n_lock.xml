@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="loc_lock_locked">BRANKAS TERKUNCI</string>
+    <string name="loc_lock_welcome">Selamat datang kembali</string>
+    <string name="loc_lock_subtitle">Buka kunci brankas pribadi Anda</string>
+    <string name="loc_lock_password_prompt">Masukkan kata sandi brankas</string>
+    <string name="loc_lock_hide_password">Sembunyikan kata sandi</string>
+    <string name="loc_lock_show_password">Tampilkan kata sandi</string>
+    <string name="loc_lock_unlock_vault">Buka kunci brankas</string>
+    <string name="loc_lock_biometrics">Gunakan biometrik</string>
+    <string name="loc_lock_recovery_key">Gunakan kunci pemulihan</string>
+    <string name="loc_lock_privacy">AES-256-GCM · Penyimpanan lokal secara bawaan</string>
+    <string name="loc_lock_recovery_description">Masukkan kunci pemulihan yang Anda simpan saat membuat brankas.</string>
+    <string name="loc_lock_unlock">Buka kunci</string>
+    <string name="loc_lock_cancel">Batal</string>
+    <string name="loc_lock_incorrect_password">Kata sandi salah. Coba lagi.</string>
+    <string name="loc_lock_incorrect_recovery_key">Kunci pemulihan itu tidak cocok dengan brankas ini.</string>
+    <string name="loc_lock_locked_during_unlock">Brankas terkunci saat proses buka kunci. Coba lagi.</string>
+    <string name="loc_lock_biometric_start_error">Buka kunci biometrik tidak dapat dimulai. Gunakan kata sandi.</string>
+    <string name="loc_lock_recovery_key_mismatch">Kunci itu tidak cocok dengan brankas ini.</string>
+    <string name="loc_lock_trial">Brankas sementara · %1$s</string>
+    <string name="loc_lock_auto_immediate">Otomatis terkunci seketika</string>
+    <string name="loc_lock_auto_30_seconds">Otomatis terkunci setelah 30 detik</string>
+    <string name="loc_lock_auto_1_minute">Otomatis terkunci setelah 1 menit</string>
+    <string name="loc_lock_auto_5_minutes">Otomatis terkunci setelah 5 menit</string>
+    <string name="loc_lock_auto_15_minutes">Otomatis terkunci setelah 15 menit</string>
+    <string name="loc_lock_auto_seconds">Otomatis terkunci setelah %1$d detik</string>
+</resources>

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="loc_lock_locked">والٹ لاک ہے</string>
+    <string name="loc_lock_welcome">خوش آمدید</string>
+    <string name="loc_lock_subtitle">اپنا نجی والٹ ان لاک کریں</string>
+    <string name="loc_lock_password_prompt">والٹ کا پاس ورڈ درج کریں</string>
+    <string name="loc_lock_hide_password">پاس ورڈ چھپائیں</string>
+    <string name="loc_lock_show_password">پاس ورڈ دکھائیں</string>
+    <string name="loc_lock_unlock_vault">والٹ ان لاک کریں</string>
+    <string name="loc_lock_biometrics">بایومیٹرکس استعمال کریں</string>
+    <string name="loc_lock_recovery_key">ریکوری کلید استعمال کریں</string>
+    <string name="loc_lock_privacy">AES-256-GCM · پہلے سے مقامی طور پر محفوظ</string>
+    <string name="loc_lock_recovery_description">والٹ بناتے وقت محفوظ کی گئی ریکوری کلید درج کریں۔</string>
+    <string name="loc_lock_unlock">ان لاک کریں</string>
+    <string name="loc_lock_cancel">منسوخ کریں</string>
+    <string name="loc_lock_incorrect_password">پاس ورڈ غلط ہے۔ دوبارہ کوشش کریں۔</string>
+    <string name="loc_lock_incorrect_recovery_key">یہ ریکوری کلید اس والٹ سے نہیں ملتی۔</string>
+    <string name="loc_lock_locked_during_unlock">ان لاک کرتے وقت والٹ لاک ہو گیا۔ دوبارہ کوشش کریں۔</string>
+    <string name="loc_lock_biometric_start_error">بایومیٹرک ان لاک شروع نہیں ہو سکا۔ پاس ورڈ استعمال کریں۔</string>
+    <string name="loc_lock_recovery_key_mismatch">یہ کلید اس والٹ سے نہیں ملتی۔</string>
+    <string name="loc_lock_trial">عارضی والٹ · %1$s</string>
+    <string name="loc_lock_auto_immediate">فوراً خودکار لاک</string>
+    <string name="loc_lock_auto_30_seconds">30 سیکنڈ بعد خودکار لاک</string>
+    <string name="loc_lock_auto_1_minute">1 منٹ بعد خودکار لاک</string>
+    <string name="loc_lock_auto_5_minutes">5 منٹ بعد خودکار لاک</string>
+    <string name="loc_lock_auto_15_minutes">15 منٹ بعد خودکار لاک</string>
+    <string name="loc_lock_auto_seconds">%1$d سیکنڈ بعد خودکار لاک</string>
+</resources>

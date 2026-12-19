@@ -60,7 +60,8 @@ class VaultSpace(
     private val secureClipboard: SecureClipboard,
     prefsName: String,
     dbName: String,
-    dirName: String
+    dirName: String,
+    allowAutoBackupRetention: Boolean
 ) {
     private val appContext = context.applicationContext
     val keyMaterialStore = KeyMaterialStore(appContext, prefsName)
@@ -98,7 +99,8 @@ class VaultSpace(
         context = appContext,
         preferences = preferences,
         backupManager = backupManager,
-        session = session
+        session = session,
+        allowRetention = allowAutoBackupRetention
     )
 
     val restoreCoordinator = RestoreCoordinator(
@@ -263,7 +265,8 @@ class AppContainer(context: Context) {
             secureClipboard = secureClipboard,
             prefsName = prefsName,
             dbName = dbName,
-            dirName = dirName
+            dirName = dirName,
+            allowAutoBackupRetention = id == MAIN_ID
         )
         if (id == DECOY_ID) {
             space.session.onWipeRequired = {

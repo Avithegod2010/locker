@@ -630,7 +630,7 @@ fun HomeScreen(navController: NavController) {
                         if (app.isSampleOnly) {
                             android.widget.Toast.makeText(
                                 context,
-                                stringResource(R.string.loc_home_set_personal_before_import),
+                                context.getString(R.string.loc_home_set_personal_before_import),
                                 android.widget.Toast.LENGTH_SHORT
                             ).show()
                         } else {

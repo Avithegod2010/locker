@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="loc_language_title">Bahasa</string>
+    <string name="loc_language_per_app">Pilih bahasa Locker di Setelan Android.</string>
+    <string name="loc_language_system">Locker mengikuti bahasa ponsel. Buka setelan bahasa Android.</string>
+    <string name="loc_language_unavailable">Setelan bahasa tidak dapat dibuka di perangkat ini.</string>
+</resources>

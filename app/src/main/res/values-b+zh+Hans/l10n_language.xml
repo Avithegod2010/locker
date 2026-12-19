@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="loc_language_title">语言</string>
+    <string name="loc_language_per_app">在 Android 设置中选择 Locker 的语言。</string>
+    <string name="loc_language_system">Locker 使用手机的系统语言。打开 Android 语言设置。</string>
+    <string name="loc_language_unavailable">无法在此设备上打开语言设置。</string>
+</resources>

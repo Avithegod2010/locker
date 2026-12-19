@@ -1,0 +1,28 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+  <string name="loc_lock_locked">वॉल्ट लॉक है</string>
+  <string name="loc_lock_welcome">फिर से स्वागत है</string>
+  <string name="loc_lock_subtitle">अपना निजी वॉल्ट अनलॉक करें</string>
+  <string name="loc_lock_password_prompt">वॉल्ट का पासवर्ड डालें</string>
+  <string name="loc_lock_hide_password">पासवर्ड छिपाएँ</string>
+  <string name="loc_lock_show_password">पासवर्ड दिखाएँ</string>
+  <string name="loc_lock_unlock_vault">वॉल्ट अनलॉक करें</string>
+  <string name="loc_lock_biometrics">बायोमेट्रिक का इस्तेमाल करें</string>
+  <string name="loc_lock_recovery_key">रिकवरी कुंजी का इस्तेमाल करें</string>
+  <string name="loc_lock_privacy">AES-256-GCM · डिफ़ॉल्ट रूप से डिवाइस पर रखा जाता है</string>
+  <string name="loc_lock_recovery_description">वॉल्ट बनाते समय सहेजी गई रिकवरी कुंजी डालें।</string>
+  <string name="loc_lock_unlock">अनलॉक करें</string>
+  <string name="loc_lock_cancel">रद्द करें</string>
+  <string name="loc_lock_incorrect_password">गलत पासवर्ड। फिर कोशिश करें।</string>
+  <string name="loc_lock_incorrect_recovery_key">यह रिकवरी कुंजी इस वॉल्ट से मेल नहीं खाती।</string>
+  <string name="loc_lock_locked_during_unlock">अनलॉक करते समय वॉल्ट लॉक हो गया। फिर कोशिश करें।</string>
+  <string name="loc_lock_biometric_start_error">बायोमेट्रिक अनलॉक शुरू नहीं हो सका। अपना पासवर्ड इस्तेमाल करें।</string>
+  <string name="loc_lock_recovery_key_mismatch">यह कुंजी इस वॉल्ट से मेल नहीं खाती।</string>
+  <string name="loc_lock_trial">अस्थायी वॉल्ट · %1$s</string>
+  <string name="loc_lock_auto_immediate">तुरंत अपने आप लॉक होता है</string>
+  <string name="loc_lock_auto_30_seconds">30 सेकंड बाद अपने आप लॉक होता है</string>
+  <string name="loc_lock_auto_1_minute">1 मिनट बाद अपने आप लॉक होता है</string>
+  <string name="loc_lock_auto_5_minutes">5 मिनट बाद अपने आप लॉक होता है</string>
+  <string name="loc_lock_auto_15_minutes">15 मिनट बाद अपने आप लॉक होता है</string>
+  <string name="loc_lock_auto_seconds">%1$d सेकंड बाद अपने आप लॉक होता है</string>
+</resources>

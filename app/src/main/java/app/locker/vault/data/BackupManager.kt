@@ -61,6 +61,12 @@ data class RestorePreview(
 
 enum class RestoreMode { REPLACE, MERGE }
 
+internal fun requireBackupCollectionCount(count: Int, limits: BackupArchive.Limits) {
+    require(count <= limits.maxCollections) {
+        "This vault has too many collections to back up safely"
+    }
+}
+
 /**
  * Streaming `.locker` backup format.
  *
@@ -109,6 +115,8 @@ class BackupManager(
                 )
                 val items = db.readItems()
                 val collections = db.readCollections()
+                val limits = BackupArchive.Limits()
+                requireBackupCollectionCount(collections.size, limits)
                 val legacy = db.readLegacyContacts()
                 val profile = db.readProfile()
                 val fileEntries = items.mapNotNull { row ->
@@ -140,9 +148,47 @@ class BackupManager(
                 )
                 val prefix = Crypto.randomBytes(4)
 
+                val profileBytes = profile?.let {
+                    JSONObject().put("payload", Crypto.b64encode(it)).toString().toByteArray(Charsets.UTF_8)
+                }
+                val settingsBytes = SettingsBackup.encodeBytes(preferences.settings.value)
+                // Fail before opening the destination, including record headers/chunk tags.
+                var wireSize = MAGIC.size + 4L + 4L + (4L + salt.size) +
+                    (4L + wrappedMaster.size) + (4L + manifestBlob.size) + prefix.size + 8L
+                fun account(id: String, bytes: Long, isMetadata: Boolean = false) {
+                    val idBytes = id.toByteArray(Charsets.UTF_8).size
+                    require(idBytes <= 512 && bytes >= 0) { "Invalid backup record" }
+                    if (isMetadata) require(bytes <= BackupArchive.MAX_METADATA) { "A backup record is too large to verify" }
+                    val chunks = (bytes + CHUNK_SIZE - 1) / CHUNK_SIZE
+                    wireSize += 1L + 2L + idBytes + 8L + bytes + chunks * (4 + Crypto.TAG_BITS / 8)
+                    ArchiveSizePolicy.requireSize(wireSize)
+                }
+                for (row in collections) account(row.id, encodeCollectionRow(row).size.toLong(), true)
+                for (row in legacy) account(row.id, encodeNameRow(row).size.toLong(), true)
+                profileBytes?.let { account("profile", it.size.toLong(), true) }
+                account("settings", settingsBytes.size.toLong(), true)
+                for (row in items) account(row.id, encodeItemRow(row).size.toLong(), true)
+                for ((id, file, thumb) in fileEntries) {
+                    file?.let {
+                        require(it.length() <= limits.maxSingleFileBytes) { "A backup file exceeds Locker's safe restore limit" }
+                        account(id, it.length())
+                    }
+                    thumb?.let { account(id, it.length()) }
+                }
+                account("", 64L) // authenticated SHA-256 hex end record
+                // Only a direct file:// destination exposes usable free space. SAF content://
+                // providers (including cloud folders) do not, so treat their capacity as
+                // unknown and rely on the bounded write plus full verification instead.
+                if (uri.scheme == "file") {
+                    val parent = uri.path?.let(::File)?.parentFile
+                    if (parent != null) require(BackupArchive.hasRoomFor(parent, wireSize)) {
+                        "Not enough free storage to save this backup safely"
+                    }
+                }
+
                 val output = resolver.openOutputStream(uri)
                     ?: error("Could not open the selected destination")
-                DataOutputStream(BufferedOutputStream(output)).use { out ->
+                DataOutputStream(BufferedOutputStream(ArchiveSizePolicy.output(output))).use { out ->
                     out.write(MAGIC)
                     out.writeInt(FORMAT_VERSION)
                     out.writeInt(Crypto.kdfVersion)
@@ -160,20 +206,9 @@ class BackupManager(
                     legacy.forEach { row ->
                         writer.writeBytes(TYPE_LEGACY, row.id, encodeNameRow(row))
                     }
-                    if (profile != null) {
-                        writer.writeBytes(
-                            TYPE_PROFILE,
-                            "profile",
-                            JSONObject().put("payload", Crypto.b64encode(profile)).toString()
-                                .toByteArray(Charsets.UTF_8)
-                        )
-                    }
+                    profileBytes?.let { writer.writeBytes(TYPE_PROFILE, "profile", it) }
                     // Portable settings only: no verifiers, keys, counters or device paths.
-                    writer.writeBytes(
-                        TYPE_SETTINGS,
-                        "settings",
-                        SettingsBackup.encodeBytes(preferences.settings.value)
-                    )
+                    writer.writeBytes(TYPE_SETTINGS, "settings", settingsBytes)
                     items.forEachIndexed { index, row ->
                         writer.writeBytes(TYPE_ITEM, row.id, encodeItemRow(row))
                         onProgress(0.2f + 0.35f * (index + 1) / items.size.coerceAtLeast(1))

@@ -17,6 +17,7 @@ import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -25,15 +26,20 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.locker.vault.R
 import app.locker.vault.data.NoteImport
 import app.locker.vault.data.VaultType
 import app.locker.vault.ui.LocalAppContainer
 import app.locker.vault.ui.components.LockerCard
 import app.locker.vault.ui.components.PrimaryButton
 import app.locker.vault.ui.components.SecureWindow
+import app.locker.vault.ui.screens.editor.NewCollectionDialog
 import app.locker.vault.ui.theme.BrandBlue
 import app.locker.vault.ui.theme.BrandMint
 import kotlinx.coroutines.Dispatchers
@@ -206,6 +212,8 @@ fun ImportNotesContent() {
                 text = if (importing) "Importing…" else "Import ${candidates.size} note${if (candidates.size == 1) "" else "s"}",
                 enabled = !importing,
                 onClick = {
+                    val destination = selectedCollectionId
+                    val ignoreDuplicates = skipDuplicates
                     importing = true
                     result = null
                     scope.launch {
@@ -214,7 +222,7 @@ fun ImportNotesContent() {
                         var failed = 0
                         candidates.forEach { note ->
                             val isDuplicate = NoteImport.importPreviewKey(note.title, note.body) in existingKeys
-                            if (skipDuplicates && isDuplicate) {
+                            if (ignoreDuplicates && isDuplicate) {
                                 skipped++
                                 return@forEach
                             }
@@ -222,7 +230,7 @@ fun ImportNotesContent() {
                                 type = VaultType.NOTE,
                                 title = note.title,
                                 body = note.body,
-                                collectionIds = listOfNotNull(selectedCollectionId)
+                                collectionIds = listOfNotNull(destination)
                             )
                             if (created.isSuccess) imported++ else failed++
                         }

@@ -60,7 +60,8 @@ class VaultSpace(
     private val secureClipboard: SecureClipboard,
     prefsName: String,
     dbName: String,
-    dirName: String
+    dirName: String,
+    allowAutoBackupRetention: Boolean
 ) {
     private val appContext = context.applicationContext
     val keyMaterialStore = KeyMaterialStore(appContext, prefsName)
@@ -98,19 +99,20 @@ class VaultSpace(
         context = appContext,
         preferences = preferences,
         backupManager = backupManager,
-        session = session
+        session = session,
+        allowRetention = allowAutoBackupRetention
     )
 
     val restoreCoordinator = RestoreCoordinator(
         context = appContext,
+        spaceId = id,
         db = database,
         files = fileStore,
         repository = repository,
         session = session,
         keyMaterialStore = keyMaterialStore,
         preferences = preferences,
-        operationMutex = restoreMutex,
-        spaceId = id
+        operationMutex = restoreMutex
     )
 
     /**
@@ -233,6 +235,8 @@ class AppContainer(context: Context) {
         _activeSpace.value.sealCollection(collectionId)
     }
 
+    private val startupRecoveryMutex = Mutex()
+
     init {
         mainSpace.session.onWipeRequired = { wipeVault() }
         // A restore can be interrupted by process death. Finish or reverse it before any
@@ -240,15 +244,12 @@ class AppContainer(context: Context) {
         // each space has its own database, files and restore journal.
         appScope.launch(Dispatchers.IO) {
             clearSensitiveCaches()
-            // A quiet main attempt still pending here was interrupted before any space
-            // accepted it. Commit it now so a force-stop cannot bypass erase-after-N;
-            // successful secondary-space use had already cleared the flag.
-            if (preferences.pendingMainAttempt()) {
-                mainSpace.session.registerQuietFailure { preferences.setPendingMainAttempt(false) }
-            }
-            val spaces = withContext(Dispatchers.Main.immediate) {
+            recoverMainVault()
+            // Decoy and hidden spaces have their own databases, files and restore journals;
+            // recover them too, holding each space's restore lock so startup cannot race a
+            // restore the user already started.
+            val secondarySpaces = withContext(Dispatchers.Main.immediate) {
                 buildList {
-                    add(mainSpace)
                     runCatching {
                         if (preferences.settings.value.duressVerifier.isNotBlank() ||
                             KeyMaterialStore(appContext, DECOY_KEY_PREFS).hasVault()
@@ -265,14 +266,31 @@ class AppContainer(context: Context) {
                     }
                 }
             }
-            // Hold each restore lock so startup recovery cannot race a restore the user has
-            // already started while this background task was queued.
-            spaces.forEach { space ->
+            secondarySpaces.forEach { space ->
                 space.restoreMutex.withLock {
                     runCatching { space.restoreCoordinator.recoverIfNeeded() }
                 }
             }
         }
+    }
+
+    val vaultRecoveryState get() = mainSpace.restoreCoordinator.recoveryState
+
+    fun retryVaultRecovery() {
+        appScope.launch(Dispatchers.IO) { recoverMainVault() }
+    }
+
+    private suspend fun recoverMainVault() = startupRecoveryMutex.withLock {
+        val restored = mainSpace.restoreMutex.withLock {
+            mainSpace.restoreCoordinator.recoverIfNeeded(markReady = false).isSuccess
+        }
+        if (!restored) return@withLock
+        // This can trigger a wipe, which acquires restoreMutex itself. Keep the startup gate
+        // closed, but release restoreMutex before applying the interrupted lockout attempt.
+        if (preferences.pendingMainAttempt()) {
+            mainSpace.session.registerQuietFailure { preferences.setPendingMainAttempt(false) }
+        }
+        mainSpace.restoreCoordinator.markRecoveryReady()
     }
 
     private fun createSpace(
@@ -290,7 +308,8 @@ class AppContainer(context: Context) {
             secureClipboard = secureClipboard,
             prefsName = prefsName,
             dbName = dbName,
-            dirName = dirName
+            dirName = dirName,
+            allowAutoBackupRetention = id == MAIN_ID
         )
         if (id == DECOY_ID) {
             space.session.onWipeRequired = {
@@ -982,6 +1001,7 @@ class LockerApp : Application(), DefaultLifecycleObserver {
         DisguiseManager.ensureApplied(this, container.preferences.settings.value.disguiseMode, container.preferences.settings.value.appIconStyle)
         // Remove any decrypted share/camera leftovers from a previous process.
         container.clearSensitiveCaches()
+        container.voiceRecording.cleanupStaleCaptures()
         container.appScope.launch {
             container.mainSpace.repository.purgeExpiredTrash()
         }

@@ -41,6 +41,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -48,15 +49,16 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.documentfile.provider.DocumentFile
+import app.locker.vault.R
 import app.locker.vault.core.Formatting
 import app.locker.vault.core.TrialSafety
 import app.locker.vault.data.BackupItemChange
-import app.locker.vault.data.BackupSummary
 import app.locker.vault.data.RestoreDiff
 import app.locker.vault.data.RestoreKind
 import app.locker.vault.data.RestoreMode
 import app.locker.vault.data.RestorePreview
 import app.locker.vault.data.RestoreRequest
+import app.locker.vault.data.RestoreResult
 import app.locker.vault.ui.LocalAppContainer
 import app.locker.vault.ui.components.LockerTextField
 import app.locker.vault.ui.components.PrimaryButton
@@ -99,8 +101,11 @@ fun BackupScreen(onBack: () -> Unit) {
     var restoreMode by remember { mutableStateOf(RestoreMode.MERGE) }
     var showRestoreReview by remember { mutableStateOf(false) }
     var applySecurityPreferences by remember { mutableStateOf(false) }
-    var lastSummary by remember { mutableStateOf<BackupSummary?>(null) }
+    var lastSummary by remember { mutableStateOf<RestoreResult?>(null) }
+    val restoreCleanupPending by app.restoreCoordinator.cleanupPending.collectAsStateWithLifecycle()
     val settings by app.preferences.settings.collectAsStateWithLifecycle()
+    val activeSpace by app.activeSpace.collectAsStateWithLifecycle()
+    val canRestore = activeSpace.restoreCoordinator.supportsRestore
     var showKeep by remember { mutableStateOf(false) }
     var showVerifyBackup by remember { mutableStateOf(false) }
     var verifyBackupPassword by remember { mutableStateOf("") }
@@ -215,7 +220,7 @@ fun BackupScreen(onBack: () -> Unit) {
                 icon = Icons.Rounded.CloudOff,
                 tint = BrandBlue,
                 title = "Backup destination",
-                subtitle = "Automatic snapshots stay on this device.",
+                subtitle = "Automatic snapshots go to the selected folder.",
                 value = if (settings.autoBackupTreeUri.isBlank()) "Not configured" else "Selected",
                 onClick = {}
             )
@@ -358,7 +363,7 @@ fun BackupScreen(onBack: () -> Unit) {
         }
         Spacer(Modifier.height(10.dp))
         WhyNote(
-            "Daily snapshots run after you unlock with your password, and older ones beyond the keep limit are removed. The folder can be local or Google Drive; the provider only ever sees encrypted bytes because Android's system picker writes the file, and no cloud account is connected inside Locker."
+            "Daily snapshots run after you unlock with your password, and older ones beyond the keep limit are removed. The folder can be local or Google Drive; the provider only ever sees encrypted bytes because Android's system picker writes the file, and no cloud account is connected inside Locker. Free space can't be checked for arbitrary folder providers, so Locker verifies each snapshot and removes incomplete files if the write fails."
         )
 
         if (showCloudPassword) {
@@ -553,18 +558,24 @@ fun BackupScreen(onBack: () -> Unit) {
                 icon = Icons.Rounded.Restore,
                 tint = BrandViolet,
                 title = "Restore from a .locker file",
-                subtitle = "Preview the archive first, then merge or replace.",
-                onClick = {
-                    error = null
-                    status = null
-                    preview = null
-                    app.session.beginExternalActivity()
-                    openLauncher.launch(arrayOf("*/*"))
-                }
+                subtitle = if (canRestore) {
+                    "Preview the archive first, then merge or replace."
+                } else {
+                    "Restore is unavailable in this vault."
+                },
+                onClick = if (canRestore) {
+                    {
+                        error = null
+                        status = null
+                        preview = null
+                        app.session.beginExternalActivity()
+                        openLauncher.launch(arrayOf("*/*"))
+                    }
+                } else null
             )
         }
 
-        if (preview != null) {
+        if (canRestore && preview != null) {
             Spacer(Modifier.height(14.dp))
             RestorePreviewCard(
                 preview = preview!!,
@@ -604,6 +615,15 @@ fun BackupScreen(onBack: () -> Unit) {
                     }
                 }
             }
+        }
+
+        if (restoreCleanupPending) {
+            Spacer(Modifier.height(12.dp))
+            Text(
+                stringResource(R.string.restore_cleanup_pending),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
 
         if (error != null) {
@@ -672,7 +692,7 @@ fun BackupScreen(onBack: () -> Unit) {
         )
     }
 
-    if (showRestorePassword && restoreUri != null) {
+    if (canRestore && showRestorePassword && restoreUri != null) {
         BackupPasswordDialog(
             title = "Open backup",
             description = "Enter the password used when this .locker file was created.",
@@ -705,7 +725,7 @@ fun BackupScreen(onBack: () -> Unit) {
         )
     }
 
-    if (showRestoreReview && preview != null) {
+    if (canRestore && showRestoreReview && preview != null) {
         RestoreReviewDialog(
             preview = preview!!,
             mode = restoreMode,
@@ -741,11 +761,17 @@ private fun performRestore(
     mode: RestoreMode,
     applySecurityPreferences: Boolean,
     onProgress: (Float) -> Unit,
-    onDone: (BackupSummary) -> Unit,
+    onDone: (RestoreResult) -> Unit,
     onError: (String) -> Unit
 ) {
     if (uri == null) {
         onError("No backup selected")
+        return
+    }
+    // Pin the vault that the user confirmed; a later space change must not retarget it.
+    val coordinator = app.restoreCoordinator
+    if (!coordinator.supportsRestore) {
+        onError("Restore is unavailable in this vault")
         return
     }
     app.appScope.launch {
@@ -756,7 +782,7 @@ private fun performRestore(
         }
         val passwordCopy = password.toCharArray()
         val result = try {
-            app.restoreCoordinator.restore(
+            coordinator.restore(
                 RestoreRequest(
                     uri, passwordCopy, kind,
                     applyDevicePreferences = applySecurityPreferences
@@ -765,18 +791,7 @@ private fun performRestore(
         } finally {
             passwordCopy.fill('\u0000')
         }
-        result.onSuccess { summary ->
-            onDone(
-                BackupSummary(
-                    itemsRestored = summary.itemsRestored,
-                    collectionsRestored = summary.collectionsRestored,
-                    filesRestored = summary.filesRestored,
-                    replaced = mode == RestoreMode.REPLACE,
-                    biometricReEnrollNeeded = summary.biometricReEnrollNeeded,
-                    devicePreferencesApplied = summary.devicePreferencesApplied
-                )
-            )
-        }.onFailure { onError(it.message ?: "Could not restore backup") }
+        result.onSuccess(onDone).onFailure { onError(it.message ?: "Could not restore backup") }
     }
 }
 

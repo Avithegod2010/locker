@@ -72,6 +72,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -701,6 +702,7 @@ fun RecoveryKeyScreen() {
     val app = LocalAppContainer.current
     val context = LocalContext.current
     val code by app.session.pendingRecoveryCode.collectAsStateWithLifecycle()
+    val restoreCleanupPending by app.restoreCoordinator.cleanupPending.collectAsStateWithLifecycle()
     var saved by rememberSaveable { mutableStateOf(false) }
     var verifying by rememberSaveable { mutableStateOf(false) }
     var answer1 by remember { mutableStateOf("") }
@@ -759,6 +761,15 @@ fun RecoveryKeyScreen() {
             textAlign = TextAlign.Center,
             lineHeight = 24.sp
         )
+        if (restoreCleanupPending) {
+            Spacer(Modifier.height(12.dp))
+            Text(
+                stringResource(R.string.restore_cleanup_pending),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+        }
         Spacer(Modifier.height(26.dp))
 
         Surface(

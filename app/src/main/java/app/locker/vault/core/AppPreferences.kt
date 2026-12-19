@@ -63,7 +63,7 @@ data class AppSettings(
     /** Generic failure category only; never a path, item title, password or recovery code. */
     val autoBackupLastError: String = "",
     val autoBackupFailureCount: Int = 0,
-    /** Names of snapshots verified for this vault; retention never deletes anything else. */
+    /** Retention receipts for verified snapshots plus legacy display names (never auto-pruned). */
     val autoBackupVerifiedNames: Set<String> = emptySet(),
     /** True while the sample-only trial vault is still protected by the public password. */
     val trialSampleOnly: Boolean = false,
@@ -329,18 +329,25 @@ class AppPreferences(
     fun setAutoBackupEnabled(value: Boolean) = update { putBoolean("auto_backup_enabled", value) }
     fun setAutoBackupTreeUri(value: String) = update { putString("auto_backup_tree", value) }
     fun setAutoBackupKeep(value: Int) = update { putInt("auto_backup_keep", value.coerceIn(2, 20)) }
-    fun setAutoBackupLastAt(value: Long) = update { putLong("auto_backup_last_at", value) }
 
-    fun recordVerifiedBackup(name: String, sizeBytes: Long, at: Long) {
+    /** Called on the backup IO dispatcher. A failed commit must not authorize retention. */
+    internal fun recordVerifiedBackup(folderUri: String, receipt: String?, sizeBytes: Long, at: Long): Boolean {
+        if (!prefs.getBoolean("auto_backup_enabled", false) ||
+            prefs.getString("auto_backup_tree", null) != folderUri
+        ) return false
+
         val current = HashSet(prefs.getStringSet("auto_backup_verified_names", emptySet()) ?: emptySet())
-        current.add(name)
-        update {
-            putLong("auto_backup_last_verified_at", at)
-            putLong("auto_backup_last_size", sizeBytes)
-            putString("auto_backup_last_error", "")
-            putInt("auto_backup_failure_count", 0)
-            putStringSet("auto_backup_verified_names", current)
-        }
+        if (receipt != null) current.add(receipt)
+        val persisted = prefs.edit()
+            .putLong("auto_backup_last_at", at)
+            .putLong("auto_backup_last_verified_at", at)
+            .putLong("auto_backup_last_size", sizeBytes)
+            .putString("auto_backup_last_error", "")
+            .putInt("auto_backup_failure_count", 0)
+            .putStringSet("auto_backup_verified_names", current)
+            .commit()
+        _settings.value = read()
+        return persisted
     }
 
     fun recordBackupFailure(genericError: String) {
@@ -351,9 +358,9 @@ class AppPreferences(
         }
     }
 
-    fun forgetVerifiedBackup(name: String) {
+    fun forgetVerifiedBackup(receipt: String) {
         val current = HashSet(prefs.getStringSet("auto_backup_verified_names", emptySet()) ?: emptySet())
-        current.remove(name)
+        current.remove(receipt)
         update { putStringSet("auto_backup_verified_names", current) }
     }
 

@@ -6,6 +6,7 @@ import app.locker.vault.core.AppPreferences
 import app.locker.vault.core.Crypto
 import app.locker.vault.core.MetadataField
 import app.locker.vault.core.SessionManager
+import app.locker.vault.core.SessionState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -33,6 +34,7 @@ class VaultRepository(
 ) {
     private val appContext = context.applicationContext
     private val writeMutex = Mutex()
+    private val writeFence = VaultRepositoryWriteFence()
 
     private val _items = MutableStateFlow<List<VaultItem>>(emptyList())
     val items: StateFlow<List<VaultItem>> = _items.asStateFlow()
@@ -54,6 +56,26 @@ class VaultRepository(
             }
         } finally {
             Crypto.wipe(key)
+        }
+    }
+
+    /** Read only the autofill projection; never publish decrypted records to the UI cache. */
+    internal suspend fun autofillSnapshot(
+        canRead: () -> Boolean
+    ): Pair<List<VaultItem>, List<VaultCollection>>? = withContext(Dispatchers.IO) {
+        writeMutex.withLock {
+            if (!canRead()) return@withLock null
+            val key = session.masterKeyOrNull() ?: return@withLock null
+            try {
+                val items = db.readItems()
+                    .filter { it.type == VaultType.SECRET.name && it.deletedAt == null }
+                    .map { decodeItem(it, key) ?: return@withLock null }
+                // Omitting an unreadable collection could bypass its lock.
+                val collections = db.readCollections().map { decodeCollection(it, key) ?: return@withLock null }
+                if (canRead()) items to collections else null
+            } finally {
+                Crypto.wipe(key)
+            }
         }
     }
 
@@ -88,7 +110,8 @@ class VaultRepository(
         expiresAt: Long = 0L,
         requireBiometric: Boolean = false,
         createdAt: Long = System.currentTimeMillis(),
-        updatedAt: Long = createdAt
+        updatedAt: Long = createdAt,
+        canCommit: () -> Boolean = { true }
     ): Result<VaultItem> = runCatching {
         withContext(Dispatchers.IO) {
             val key = session.requireMasterKey()
@@ -114,7 +137,7 @@ class VaultRepository(
                     requireBiometric = requireBiometric
                 )
                 writeMutex.withLock {
-                    upsertItemLocked(key, item)
+                    upsertItemLocked(key, item, canCommit)
                     reload(key)
                 }
                 item
@@ -205,87 +228,116 @@ class VaultRepository(
         return migrated
     }
 
-    suspend fun updateItem(item: VaultItem): Result<VaultItem> = runCatching {
-        withContext(Dispatchers.IO) {
-            val key = session.requireMasterKey()
-            try {
-                val updated = writeMutex.withLock {
-                    val row = db.readItems().firstOrNull { it.id == item.id }
-                        ?: error("Item no longer exists")
-                    val current = decodeItem(row, key) ?: error("Could not read the item")
-                    val now = nextUpdatedAt(current)
-                    check(current.deletedAt == null) { "This item is in Trash" }
-                    // A stale editor snapshot must not overwrite a newer write or resurrect
-                    // a trashed item. Reject conflicts instead of silently losing updates.
-                    if (item.updatedAt < current.updatedAt) {
-                        error("This item changed elsewhere. Reopen it and try again.")
-                    }
-                    val normalized = item.copy(
-                        title = item.title.trim().ifBlank { defaultTitle(item.type) },
-                        tags = cleanTags(item.tags),
-                        fields = cleanFields(item.fields),
-                        collectionIds = item.collectionIds.distinct(),
-                        expiresAt = item.expiresAt.coerceAtLeast(0L),
-                        createdAt = current.createdAt,
-                        archivedAt = current.archivedAt,
-                        deletedAt = null,
-                        updatedAt = now
-                    )
-                    val withHistory = if (
-                        current.password != normalized.password &&
-                        current.password.isNotBlank()
-                    ) {
-                        normalized.copy(
-                            passwordHistory = PasswordHistory.append(
-                                normalized.passwordHistory,
-                                current.password,
-                                now
-                            )
-                        )
-                    } else {
-                        normalized
-                    }
-                    val withVersions = if (ItemHistory.contentChanged(current, withHistory)) {
-                        withHistory.copy(
-                            history = ItemHistory.append(withHistory.history, current, now)
-                        )
-                    } else {
-                        withHistory
-                    }
-                    db.transaction { upsertItemLocked(key, withVersions) }
-                    reload(key)
-                    withVersions
-                }
-                updated
-            } finally {
-                Crypto.wipe(key)
-            }
+    suspend fun updateItem(item: VaultItem, original: VaultItem? = null): Result<VaultItem> = runCatching {
+        withCurrentWrite { key, canCommit ->
+            val previous = currentItemLocked(item.id, key)
+            // Editors can supply the exact row they opened. This also detects
+            // restores whose row happens to carry the same timestamps.
+            check(original == null || previous == original) { "Item changed. Reopen it before saving." }
+            val now = System.currentTimeMillis()
+            val edited = VaultRepositoryEdits.applyDraft(previous, item, now).copy(
+                title = item.title.trim().ifBlank { defaultTitle(item.type) },
+                tags = cleanTags(item.tags),
+                fields = cleanFields(item.fields),
+                collectionIds = item.collectionIds.distinct(),
+                expiresAt = item.expiresAt.coerceAtLeast(0L)
+            )
+            val updated = withEditHistory(previous, edited, now)
+            guardedTransaction(canCommit) { upsertItemLocked(key, updated, canCommit) }
+            if (canCommit()) reload(key)
+            updated
         }
     }
 
-    /** Updates only collection membership, preserving any concurrent field edits. */
-    suspend fun setCollections(itemId: String, collectionIds: List<String>): Result<Unit> = runCatching {
-        withContext(Dispatchers.IO) {
-            val key = session.requireMasterKey()
-            try {
-                writeMutex.withLock {
-                    val row = db.readItems().firstOrNull { it.id == itemId }
-                        ?: error("Item no longer exists")
-                    val current = decodeItem(row, key) ?: error("Could not read item")
-                    upsertItemLocked(
-                        key,
-                        current.copy(
-                            collectionIds = collectionIds.distinct(),
-                            updatedAt = System.currentTimeMillis()
-                        )
-                    )
-                    reload(key)
-                }
-            } finally {
-                Crypto.wipe(key)
+    /** A framework Save must belong to the generation in which its fill was offered. */
+    internal fun autofillRestoreGeneration(): Long? = writeFence.stableEpoch()
+
+    internal fun isAutofillRestoreGenerationCurrent(generation: Long): Boolean =
+        writeFence.isCurrent(generation)
+
+    /**
+     * Match against fresh, private rows while repository writes (including
+     * restore) are excluded. A null result deliberately leaves ambiguous
+     * and protected matches alone; it does not fall through to creation.
+     */
+    internal suspend fun saveAutofillLogin(
+        title: String,
+        username: String,
+        password: String,
+        website: String,
+        restoreGeneration: Long,
+        canCommit: () -> Boolean,
+        matches: (VaultItem) -> Boolean,
+        isProtected: (VaultItem, List<VaultCollection>) -> Boolean
+    ): Result<VaultItem?> = runCatching {
+        withCurrentWrite(restoreGeneration) { key, currentLease ->
+            val allowed = { currentLease() && canCommit() }
+            check(allowed()) { "Autofill save is no longer allowed" }
+            val logins = db.readItems().asSequence()
+                .filter { it.type == VaultType.SECRET.name && it.deletedAt == null }
+                // An unreadable login could be a match. Do not silently
+                // interpret a failed read as permission to insert a duplicate.
+                .map { decodeItem(it, key) ?: error("Could not read saved logins") }
+                .toList()
+            val collections = db.readCollections().map {
+                decodeCollection(it, key) ?: error("Could not read collection protection")
             }
+            val now = System.currentTimeMillis()
+            val match = VaultRepositoryEdits.autofillTarget(logins, username, matches) {
+                isProtected(it, collections)
+            }
+            val commitAllowed = {
+                allowed() && (match !is AutofillSaveTarget.Update || !isProtected(match.item, collections))
+            }
+            val item = when (match) {
+                AutofillSaveTarget.Skip -> return@withCurrentWrite null
+                AutofillSaveTarget.Create -> VaultItem(
+                    id = UUID.randomUUID().toString(),
+                    type = VaultType.SECRET,
+                    title = title.trim().ifBlank { defaultTitle(VaultType.SECRET) },
+                    username = username,
+                    password = password,
+                    website = website,
+                    createdAt = now,
+                    updatedAt = now
+                )
+                is AutofillSaveTarget.Update -> {
+                    val current = match.item
+                    if (current.password == password) {
+                        check(commitAllowed()) { "Autofill save is no longer allowed" }
+                        return@withCurrentWrite current
+                    }
+                    withEditHistory(current, current.copy(
+                        password = password,
+                        updatedAt = VaultRepositoryEdits.nextEditTime(current.updatedAt, now)
+                    ), now)
+                }
+            }
+            guardedTransaction(commitAllowed) { upsertItemLocked(key, item, commitAllowed) }
+            // Do not publish the whole decrypted vault after Autofill-only unlock.
+            item
         }
     }
+
+    private fun withEditHistory(previous: VaultItem, edited: VaultItem, now: Long): VaultItem {
+        val passwordHistory = if (previous.password != edited.password && previous.password.isNotBlank()) {
+            PasswordHistory.append(previous.passwordHistory, previous.password, now)
+        } else {
+            previous.passwordHistory
+        }
+        val history = if (ItemHistory.contentChanged(previous, edited)) {
+            ItemHistory.append(previous.history, previous, now)
+        } else {
+            previous.history
+        }
+        return edited.copy(passwordHistory = passwordHistory, history = history)
+    }
+
+    /** Updates only collection membership, preserving any concurrent field edits. */
+    suspend fun setCollections(itemId: String, collectionIds: List<String>): Result<Unit> =
+        changeCurrentItems(listOf(itemId)) { current, changedAt ->
+            current.copy(collectionIds = collectionIds.distinct(), updatedAt = changedAt)
+        }
 
     suspend fun importFile(
         uri: Uri,
@@ -297,75 +349,74 @@ class VaultRepository(
         skipDuplicates: Boolean = false
     ): Result<VaultItem> = runCatching {
         withContext(Dispatchers.IO) {
-            val key = session.requireMasterKey()
-            try {
-                val info = files.describe(uri)
-                val id = UUID.randomUUID().toString()
-                val imported = files.importFile(
-                    uri = uri,
-                    itemId = id,
-                    mimeType = info.mimeType,
-                    masterKey = key,
-                    generateThumbnail = info.mimeType.startsWith("image/") ||
-                        info.mimeType.startsWith("video/")
-                )
-                val ocrText = appContext.let { context ->
-                    app.locker.vault.core.Ocr.recognize(context, uri, info.mimeType).orEmpty()
-                }
-                val duplicate = _items.value.firstOrNull {
-                    it.deletedAt == null &&
-                        it.id != id && it.contentHash.equals(imported.contentHash, ignoreCase = true) &&
-                        imported.contentHash.isNotBlank()
-                }
-                if (duplicate != null && skipDuplicates) {
-                    // The encrypted copy is already written; remove it before reporting the skip
-                    // so nothing half-imported is left behind.
-                    files.deleteItemFiles(id)
-                    throw DuplicateMediaException()
-                }
-                val now = System.currentTimeMillis()
-                val item = VaultItem(
-                    id = id,
-                    type = type,
-                    title = title.trim().ifBlank { info.displayName.ifBlank { defaultTitle(type) } },
-                    fileName = info.displayName,
-                    mimeType = info.mimeType,
-                    sizeBytes = imported.sizeBytes,
-                    takenAt = imported.takenAt,
-                    width = imported.width,
-                    height = imported.height,
-                    durationMs = imported.durationMs,
-                    mediaDetails = imported.details,
-                    wrappedFileKey = imported.wrappedFileKey,
-                    hasThumbnail = imported.hasThumbnail,
-                    contentHash = imported.contentHash,
-                    ocrText = ocrText,
-                    favorite = favorite,
-                    tags = buildList {
-                        if (info.displayName.contains("screenshot", ignoreCase = true)) {
-                            add("screenshot")
-                        }
-                        if (duplicate != null) add("duplicate")
-                    },
-                    collectionIds = collectionIds.distinct(),
-                    parentId = parentId,
-                    createdAt = now,
-                    updatedAt = now
-                )
-                var committed = false
+            // OCR does not touch the vault. Prepare it before taking the write lock.
+            val info = files.describe(uri)
+            val ocrText = app.locker.vault.core.Ocr.recognize(appContext, uri, info.mimeType).orEmpty()
+            writeMutex.withLock {
+                val key = session.requireMasterKey()
                 try {
-                    writeMutex.withLock {
-                        upsertItemLocked(key, item)
-                        committed = true
-                        reload(key)
+                    val id = UUID.randomUUID().toString()
+                    val imported = files.importFile(
+                        uri = uri,
+                        itemId = id,
+                        mimeType = info.mimeType,
+                        masterKey = key,
+                        generateThumbnail = info.mimeType.startsWith("image/") ||
+                            info.mimeType.startsWith("video/")
+                    )
+                    val duplicate = _items.value.firstOrNull {
+                        it.deletedAt == null &&
+                            it.id != id && it.contentHash.equals(imported.contentHash, ignoreCase = true) &&
+                            imported.contentHash.isNotBlank()
                     }
+                    if (duplicate != null && skipDuplicates) {
+                        // The encrypted copy is already written; remove it before reporting the skip
+                        // so nothing half-imported is left behind.
+                        files.deleteItemFiles(id)
+                        throw DuplicateMediaException()
+                    }
+                    val now = System.currentTimeMillis()
+                    val item = VaultItem(
+                        id = id,
+                        type = type,
+                        title = title.trim().ifBlank { info.displayName.ifBlank { defaultTitle(type) } },
+                        fileName = info.displayName,
+                        mimeType = info.mimeType,
+                        sizeBytes = imported.sizeBytes,
+                        takenAt = imported.takenAt,
+                        width = imported.width,
+                        height = imported.height,
+                        durationMs = imported.durationMs,
+                        mediaDetails = imported.details,
+                        wrappedFileKey = imported.wrappedFileKey,
+                        hasThumbnail = imported.hasThumbnail,
+                        contentHash = imported.contentHash,
+                        ocrText = ocrText,
+                        favorite = favorite,
+                        tags = buildList {
+                            if (info.displayName.contains("screenshot", ignoreCase = true)) {
+                                add("screenshot")
+                            }
+                            if (duplicate != null) add("duplicate")
+                        },
+                        collectionIds = collectionIds.distinct(),
+                        parentId = parentId,
+                        createdAt = now,
+                        updatedAt = now
+                    )
+                    // Hold the same lock as restore from the first encrypted write through
+                    // the metadata commit. A reload failure must not delete committed media.
+                    try {
+                        upsertItemLocked(key, item)
+                    } catch (t: Throwable) {
+                        files.deleteItemFiles(id)
+                        throw t
+                    }
+                    reload(key)
                     item
-                } catch (t: Throwable) {
-                    if (!committed) files.deleteItemFiles(id)
-                    throw t
+                } finally {
+                    Crypto.wipe(key)
                 }
-            } finally {
-                Crypto.wipe(key)
             }
         }
     }
@@ -376,113 +427,61 @@ class VaultRepository(
      */
     suspend fun duplicateItem(item: VaultItem, title: String): Result<VaultItem> = runCatching {
         withContext(Dispatchers.IO) {
-            val key = session.requireMasterKey()
-            try {
-                val id = UUID.randomUUID().toString()
-                val copied = files.duplicate(key, item, id)
-                val now = System.currentTimeMillis()
-                val copy = item.copy(
-                    id = id,
-                    title = title.trim().ifBlank { "${item.title} (copy)" },
-                    wrappedFileKey = copied.wrappedFileKey,
-                    blobId = "",
-                    hasThumbnail = copied.hasThumbnail,
-                    favorite = false,
-                    archivedAt = null,
-                    deletedAt = null,
-                    expiresAt = 0L,
-                    passwordHistory = emptyList(),
-                    history = emptyList(),
-                    createdAt = now,
-                    updatedAt = now
-                )
-                var committed = false
+            writeMutex.withLock {
+                val key = session.requireMasterKey()
                 try {
-                    writeMutex.withLock {
-                        upsertItemLocked(key, copy)
-                        committed = true
-                        reload(key)
-                    }
-                    copy
-                } catch (t: Throwable) {
-                    if (!committed) files.deleteItemFiles(id)
-                    throw t
-                }
-            } finally {
-                Crypto.wipe(key)
-            }
-        }
-    }
-
-    suspend fun toggleFavorite(item: VaultItem): Result<Unit> = runCatching {
-        withContext(Dispatchers.IO) {
-            val key = session.requireMasterKey()
-            try {
-                writeMutex.withLock {
-                    val current = activeItemLocked(key, item.id)
-                    val updated = current.copy(
-                        favorite = !current.favorite,
-                        updatedAt = nextUpdatedAt(current)
+                    // Resolve again under the lock: restore or media replacement may have
+                    // changed the source between opening the UI and requesting the copy.
+                    val row = db.readItems().firstOrNull { it.id == item.id }
+                        ?: error("Item no longer exists")
+                    val source = decodeItem(row, key) ?: error("Could not read the original item")
+                    val id = UUID.randomUUID().toString()
+                    val copied = files.duplicate(key, source, id)
+                    val now = System.currentTimeMillis()
+                    val copy = source.copy(
+                        id = id,
+                        title = title.trim().ifBlank { "${source.title} (copy)" },
+                        wrappedFileKey = copied.wrappedFileKey,
+                        blobId = "",
+                        hasThumbnail = copied.hasThumbnail,
+                        favorite = false,
+                        archivedAt = null,
+                        deletedAt = null,
+                        expiresAt = 0L,
+                        passwordHistory = emptyList(),
+                        history = emptyList(),
+                        createdAt = now,
+                        updatedAt = now
                     )
-                    db.transaction { upsertItemLocked(key, updated) }
+                    try {
+                        upsertItemLocked(key, copy)
+                    } catch (t: Throwable) {
+                        files.deleteItemFiles(id)
+                        throw t
+                    }
                     reload(key)
+                    copy
+                } finally {
+                    Crypto.wipe(key)
                 }
-            } finally {
-                Crypto.wipe(key)
             }
         }
     }
 
-    suspend fun bulkSetFavorite(items: List<VaultItem>, favorite: Boolean): Result<Unit> = runCatching {
-        withContext(Dispatchers.IO) {
-            val key = session.requireMasterKey()
-            try {
-                writeMutex.withLock {
-                    val all = allDecodedLocked(key)
-                    val now = System.currentTimeMillis()
-                    db.transaction {
-                        items.forEach { requested ->
-                            val current = all[requested.id]?.takeIf { it.deletedAt == null }
-                                ?: return@forEach
-                            upsertItemLocked(
-                                key,
-                                current.copy(favorite = favorite, updatedAt = maxOf(now, current.updatedAt + 1))
-                            )
-                        }
-                    }
-                    reload(key)
-                }
-            } finally {
-                Crypto.wipe(key)
-            }
+    suspend fun toggleFavorite(item: VaultItem): Result<Unit> =
+        changeCurrentItems(listOf(item.id)) { current, changedAt ->
+            current.copy(favorite = !current.favorite, updatedAt = changedAt)
         }
-    }
 
-    suspend fun bulkMove(items: List<VaultItem>, collectionIds: List<String>): Result<Unit> = runCatching {
-        withContext(Dispatchers.IO) {
-            val key = session.requireMasterKey()
-            try {
-                writeMutex.withLock {
-                    val all = allDecodedLocked(key)
-                    val target = collectionIds.distinct()
-                    val now = System.currentTimeMillis()
-                    db.transaction {
-                        items.forEach { requested ->
-                            val current = all[requested.id]?.takeIf { it.deletedAt == null }
-                                ?: return@forEach
-                            upsertItemLocked(
-                                key,
-                                current.copy(collectionIds = target, updatedAt = maxOf(now, current.updatedAt + 1))
-                            )
-                        }
-                    }
-                    reload(key)
-                }
-            } finally {
-                Crypto.wipe(key)
-            }
+    suspend fun bulkSetFavorite(items: List<VaultItem>, favorite: Boolean): Result<Unit> =
+        changeCurrentItems(items.map { it.id }) { current, changedAt ->
+            current.copy(favorite = favorite, updatedAt = changedAt)
         }
-    }
+
+    suspend fun bulkMove(items: List<VaultItem>, collectionIds: List<String>): Result<Unit> =
+        changeCurrentItems(items.map { it.id }) { current, changedAt ->
+            current.copy(collectionIds = collectionIds.distinct(), updatedAt = changedAt)
+        }
 
     suspend fun bulkDelete(items: List<VaultItem>): Result<Unit> = runCatching {
         withContext(Dispatchers.IO) {
@@ -504,33 +503,13 @@ class VaultRepository(
         }
     }
 
-    suspend fun bulkAddTag(items: List<VaultItem>, tag: String): Result<Unit> = runCatching {
-        withContext(Dispatchers.IO) {
-            val key = session.requireMasterKey()
-            try {
-                val cleaned = cleanTags(listOf(tag)).firstOrNull() ?: return@withContext
-                writeMutex.withLock {
-                    val all = allDecodedLocked(key)
-                    val now = System.currentTimeMillis()
-                    db.transaction {
-                        items.forEach { requested ->
-                            val current = all[requested.id]?.takeIf { it.deletedAt == null }
-                                ?: return@forEach
-                            upsertItemLocked(
-                                key,
-                                current.copy(
-                                    tags = (current.tags + cleaned)
-                                        .distinctBy { it.lowercase() },
-                                    updatedAt = maxOf(now, current.updatedAt + 1)
-                                )
-                            )
-                        }
-                    }
-                    reload(key)
-                }
-            } finally {
-                Crypto.wipe(key)
-            }
+    suspend fun bulkAddTag(items: List<VaultItem>, tag: String): Result<Unit> {
+        val cleaned = cleanTags(listOf(tag)).firstOrNull() ?: return Result.success(Unit)
+        return changeCurrentItems(items.map { it.id }) { current, changedAt ->
+            current.copy(
+                tags = cleanTags(current.tags + cleaned),
+                updatedAt = changedAt
+            )
         }
     }
 
@@ -556,66 +535,39 @@ class VaultRepository(
         }
     }
 
-    suspend fun archive(item: VaultItem): Result<Unit> = runCatching {
-        withContext(Dispatchers.IO) {
-            val key = session.requireMasterKey()
-            try {
-                writeMutex.withLock {
-                    val current = activeItemLocked(key, item.id)
-                    val now = nextUpdatedAt(current)
-                    val updated = current.copy(archivedAt = now, updatedAt = now)
-                    db.transaction { upsertItemLocked(key, updated) }
-                    reload(key)
-                }
-            } finally {
-                Crypto.wipe(key)
-            }
+    suspend fun archive(item: VaultItem): Result<Unit> =
+        changeCurrentItems(listOf(item.id)) { current, changedAt ->
+            current.copy(archivedAt = changedAt, updatedAt = changedAt)
         }
-    }
 
-    suspend fun unarchive(item: VaultItem): Result<Unit> = runCatching {
-        withContext(Dispatchers.IO) {
-            val key = session.requireMasterKey()
-            try {
-                writeMutex.withLock {
-                    val current = activeItemLocked(key, item.id)
-                    val updated = current.copy(
-                        archivedAt = null,
-                        updatedAt = nextUpdatedAt(current)
-                    )
-                    db.transaction { upsertItemLocked(key, updated) }
-                    reload(key)
-                }
-            } finally {
-                Crypto.wipe(key)
-            }
+    suspend fun unarchive(item: VaultItem): Result<Unit> =
+        changeCurrentItems(listOf(item.id)) { current, changedAt ->
+            current.copy(archivedAt = null, updatedAt = changedAt)
         }
-    }
 
     suspend fun restore(item: VaultItem): Result<Unit> = runCatching {
-        withContext(Dispatchers.IO) {
-            val key = session.requireMasterKey()
-            try {
-                writeMutex.withLock {
-                    val all = allDecodedLocked(key)
-                    val root = all[item.id] ?: error("Item no longer exists")
-                    val ids = setOf(root.id) +
-                        VaultTree.descendants(all.values, listOf(root.id))
-                    val now = System.currentTimeMillis()
-                    db.transaction {
-                        ids.forEach { id ->
-                            val current = all[id] ?: return@forEach
-                            upsertItemLocked(
-                                key,
-                                current.copy(deletedAt = null, updatedAt = maxOf(now, current.updatedAt + 1))
-                            )
-                        }
-                    }
-                    reload(key)
+        withCurrentWrite { key, canCommit ->
+            val rows = db.readItems()
+            val origin = rows.firstOrNull { it.id == item.id } ?: error("Item no longer exists")
+            val current = decodeItem(origin, key) ?: error("Could not read the item")
+            if (current.deletedAt == null) return@withCurrentWrite
+            // Restrict the operation to currently deleted rows. Previously
+            // visible descendants may have moved before the restore was queued.
+            val deleted = rows.asSequence().filter { it.deletedAt != null && it.id != current.id }
+                .map { decodeItem(it, key) ?: error("Could not read a deleted item") }
+                .toList()
+            val descendantIds = VaultTree.descendants(deleted, listOf(current.id))
+            val children = deleted.filter { it.id in descendantIds }
+            val now = System.currentTimeMillis()
+            guardedTransaction(canCommit) {
+                (listOf(current) + children).forEach { existing ->
+                    upsertItemLocked(key, existing.copy(
+                        deletedAt = null,
+                        updatedAt = VaultRepositoryEdits.nextEditTime(existing.updatedAt, now)
+                    ), canCommit)
                 }
-            } finally {
-                Crypto.wipe(key)
             }
+            if (canCommit()) reload(key)
         }
     }
 
@@ -1215,12 +1167,14 @@ class VaultRepository(
         }
     }
 
-    private fun upsertItemLocked(key: ByteArray, item: VaultItem) {
+    private fun upsertItemLocked(key: ByteArray, item: VaultItem, canCommit: () -> Boolean = { true }) {
         val payload = Crypto.encrypt(
             key,
             encodeItem(item),
             itemAad(item.id, item.type)
         )
+        // Check a deferred autofill lease at the commit boundary, after encryption.
+        check(canCommit()) { "Vault changed. Reopen the item and try again." }
         db.upsertItem(
             id = item.id,
             type = item.type.name,
@@ -1266,6 +1220,104 @@ class VaultRepository(
             Crypto.encrypt(key, encodeLegacy(entry), legacyAad(entry.id))
         )
     }
+
+    private fun currentItemLocked(id: String, key: ByteArray): VaultItem {
+        val row = db.readItems().firstOrNull { it.id == id } ?: error("Item no longer exists")
+        return decodeItem(row, key) ?: error("Could not read the item")
+    }
+
+    private suspend fun <T> withCurrentWrite(
+        requiredRestoreGeneration: Long? = null,
+        block: (ByteArray, () -> Boolean) -> T
+    ): T {
+        // Normal edits snapshot before dispatch; framework saves retain the generation
+        // from the original fill response, before any wait on either mutex.
+        val restoreEpoch = requiredRestoreGeneration ?: writeFence.epoch()
+        val sessionEpoch = session.autofillWriteEpoch()
+        check(session.state.value == SessionState.UNLOCKED) { "Vault is locked" }
+        val canCommit = {
+            writeFence.isCurrent(restoreEpoch) && session.autofillWriteEpoch() == sessionEpoch &&
+                session.state.value == SessionState.UNLOCKED
+        }
+        return withContext(Dispatchers.IO) {
+            writeMutex.withLock {
+                check(canCommit()) { "Vault changed. Reopen the item and try again." }
+                val key = session.requireMasterKey()
+                try {
+                    check(canCommit()) { "Vault changed. Reopen the item and try again." }
+                    block(key, canCommit)
+                } finally {
+                    Crypto.wipe(key)
+                }
+            }
+        }
+    }
+
+    /**
+     * Intent-only operations never write a full UI snapshot back. Read all
+     * requested rows before mutating any; no insert for a missing item.
+     */
+    private suspend fun changeCurrentItems(
+        ids: List<String>,
+        change: (VaultItem, Long) -> VaultItem
+    ): Result<Unit> = runCatching {
+        withCurrentWrite { key, canCommit ->
+            val idsToChange = ids.distinct()
+            if (idsToChange.isEmpty()) return@withCurrentWrite
+            val rows = db.readItems().associateBy { it.id }
+            val edits = idsToChange.map { id ->
+                val row = rows[id] ?: error("Item no longer exists")
+                val current = decodeItem(row, key) ?: error("Could not read the item")
+                check(current.deletedAt == null) { "Item is no longer in the vault" }
+                change(current, VaultRepositoryEdits.nextEditTime(current.updatedAt, System.currentTimeMillis()))
+            }
+            guardedTransaction(canCommit) {
+                edits.forEach { upsertItemLocked(key, it, canCommit) }
+            }
+            if (canCommit()) reload(key)
+        }
+    }
+
+    /**
+     * Called with writeMutex held. Transaction work is synchronous, on the
+     * same IO thread as SQLite. Recheck after writes to roll back if a
+     * session lock or collection seal was observed while writing.
+     */
+    private inline fun guardedTransaction(canCommit: () -> Boolean, write: () -> Unit) {
+        check(canCommit()) { "Vault changed. Reopen the item and try again." }
+        val database = db.writableDatabase
+        database.beginTransactionNonExclusive()
+        try {
+            write()
+            check(canCommit()) { "Vault changed. Reopen the item and try again." }
+            database.setTransactionSuccessful()
+        } finally {
+            database.endTransaction()
+        }
+    }
+
+    /** Same lock order as before; a restore boundary invalidates queued item writes. */
+    internal suspend fun <T> withRestoreAccess(block: suspend () -> T): T =
+        writeMutex.withLock {
+            writeFence.enterRestore()
+            try {
+                block()
+            } finally {
+                writeFence.exitRestore()
+            }
+        }
+
+    /** Only called inside [withRestoreAccess]. */
+    internal fun refreshAfterRestoreLocked() {
+        val key = session.masterKeyOrNull() ?: return
+        try {
+            reload(key)
+        } finally {
+            Crypto.wipe(key)
+        }
+    }
+
+    internal fun decodeRestoreItem(row: ItemRow, key: ByteArray): VaultItem? = decodeItem(row, key)
 
     private fun decodeItem(row: ItemRow, key: ByteArray): VaultItem? {
         return try {

@@ -35,15 +35,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.locker.vault.BuildConfig
 import app.locker.vault.core.CrashReporter
 import app.locker.vault.core.Formatting
+import app.locker.vault.core.PrivateExports
 import app.locker.vault.ui.LocalAppContainer
 import app.locker.vault.ui.components.SecureWindow
 import app.locker.vault.ui.theme.BrandAmber
 import app.locker.vault.ui.theme.BrandBlue
 import app.locker.vault.ui.theme.BrandMint
 import app.locker.vault.ui.theme.BrandViolet
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * Local-only diagnostics: build information and the app-private crash log. There is no
@@ -59,6 +58,7 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
     SecureWindow()
     var log by remember { mutableStateOf(CrashReporter.read(context)) }
     var message by remember { mutableStateOf<String?>(null) }
+    var includeVaultStats by remember { mutableStateOf(false) }
 
     fun buildReport(): String = buildString {
         appendLine("Locker diagnostics")
@@ -66,9 +66,13 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
         appendLine("Android: ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
         appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL}")
         appendLine("ABI: ${Build.SUPPORTED_ABIS.joinToString()}")
-        appendLine("Items: ${items.count { it.deletedAt == null }} · Collections: ${collections.size}")
-        appendLine("Encrypted bytes: ${Formatting.bytes(items.filter { it.deletedAt == null }.sumOf { it.sizeBytes })}")
+        if (includeVaultStats) {
+            val activeItems = items.filter { it.deletedAt == null }
+            appendLine("Items: ${activeItems.size} · Collections: ${collections.size}")
+            appendLine("Encrypted bytes: ${Formatting.bytes(activeItems.sumOf { it.sizeBytes })}")
+        }
         appendLine("Network: off by default (used only for updates and backups you start)")
+        appendLine("Diagnostics upload: none")
         appendLine()
         appendLine("Crash log")
         appendLine(if (log.isBlank()) "No crash reports recorded." else log)
@@ -79,13 +83,11 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
     ) { uri: Uri? ->
         app.session.endExternalActivity()
         if (uri == null) return@rememberLauncherForActivityResult
+        val report = buildReport()
         scope.launch {
-            val ok = withContext(Dispatchers.IO) {
-                runCatching {
-                    context.contentResolver.openOutputStream(uri)?.use { output ->
-                        output.write(buildReport().toByteArray(Charsets.UTF_8))
-                    } != null
-                }.getOrDefault(false)
+            val ok = PrivateExports.writeNewDocument(context.contentResolver, uri) { output ->
+                output.write(report.toByteArray(Charsets.UTF_8))
+                true
             }
             message = if (ok) "Diagnostics exported" else "Could not export diagnostics"
         }
@@ -97,7 +99,7 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
             icon = Icons.Rounded.Info,
             tint = BrandBlue,
             title = "Stays on this device",
-            text = "Locker records uncaught crashes in an app-private file. Exporting creates the text file you choose through the system picker; nothing is uploaded."
+            text = "Locker stores crash types and selected stack frames without exception details. Exporting writes a text file you choose; Locker does not upload it."
         )
 
         SettingsSectionTitle("Build")
@@ -126,11 +128,20 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
 
         SettingsSectionTitle("Crash reports")
         SettingsGroup {
+            SettingSwitchRow(
+                icon = Icons.Rounded.Info,
+                tint = BrandBlue,
+                title = "Include vault statistics",
+                subtitle = "Only include item counts and sizes if the recipient needs them.",
+                checked = includeVaultStats,
+                onCheckedChange = { includeVaultStats = it }
+            )
+            RowDivider()
             SettingRow(
                 icon = Icons.Rounded.FileDownload,
                 tint = BrandMint,
                 title = "Export diagnostics",
-                subtitle = "Build information plus the crash log as a plain text file.",
+                subtitle = "Build information and redacted crash details as a plain text file.",
                 value = "Text",
                 onClick = {
                     app.session.beginExternalActivity()

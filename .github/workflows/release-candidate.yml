@@ -28,9 +28,6 @@ concurrency:
   group: release-candidate-${{ github.ref }}
   cancel-in-progress: false
 
-env:
-  EXPECTED_CERT_SHA256: "96fb04402dbea1109402e6755e1b1187f393d632f0835d4a790b0ad083420867"
-
 jobs:
   instrumented-tests:
     uses: ./.github/workflows/instrumented-tests.yml
@@ -42,10 +39,7 @@ jobs:
     timeout-minutes: 40
     environment: release-candidate
     env:
-      KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-      KEYSTORE_STORE_PASSWORD: ${{ secrets.KEYSTORE_STORE_PASSWORD }}
-      KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-      KEY_KEY_PASSWORD: ${{ secrets.KEY_KEY_PASSWORD }}
+      HAS_RELEASE_SIGNING: ${{ secrets.KEYSTORE_BASE64 != '' }}
       MINIFY: ${{ inputs.minify == true && 'true' || 'false' }}
       EXPECTED_VERSION: ${{ inputs.version }}
     steps:
@@ -86,9 +80,15 @@ jobs:
         run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
 
       - name: Restore signing material
-        if: env.KEYSTORE_BASE64 != ''
+        if: env.HAS_RELEASE_SIGNING == 'true'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_STORE_PASSWORD: ${{ secrets.KEYSTORE_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_KEY_PASSWORD: ${{ secrets.KEY_KEY_PASSWORD }}
         run: |
           set -euo pipefail
+          umask 077
           mkdir -p keystore
           echo "$KEYSTORE_BASE64" | base64 --decode > keystore/locker-release.jks
           printf 'storeFile=keystore/locker-release.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
@@ -107,11 +107,15 @@ jobs:
           }
           cp "$APK" "Locker-${EXPECTED_VERSION}-rc.apk"
 
+      - name: Remove temporary signing files
+        if: ${{ always() && env.HAS_RELEASE_SIGNING == 'true' }}
+        run: rm -f -- keystore/locker-release.jks keystore.properties
+
       - name: Verify permission set
         run: |
           set -euo pipefail
           AAPT=$(find "$ANDROID_HOME/build-tools" -name aapt2 -type f | sort | tail -1)
-          PERMS=$("$AAPT" dump permissions "Locker-${EXPECTED_VERSION}-rc.apk" || true)
+          PERMS=$("$AAPT" dump permissions "Locker-${EXPECTED_VERSION}-rc.apk")
           echo "$PERMS"
           # INTERNET and ACCESS_NETWORK_STATE are intentional: the optional update checker uses
           # them, and it stays off unless the user enables update checks. Reject anything wider.
@@ -120,19 +124,18 @@ jobs:
             exit 1
           fi
 
-      - name: Verify signing certificate and hash
+      - name: Install pinned Gitleaks
+        run: bash scripts/install-release-gitleaks.sh
+
+      - name: Scan and verify the exact signed candidate
+        env:
+          GITLEAKS_BIN: ${{ runner.temp }}/gitleaks
         run: |
           set -euo pipefail
-          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort | tail -1)
-          "$APKSIGNER" verify --print-certs "Locker-${EXPECTED_VERSION}-rc.apk" | tee cert.txt
-          # apksigner prints "V2 Signer: certificate SHA-256 digest: <hex>". Pull the 64-hex
-          # digest; splitting on ": " captured the label instead of the fingerprint.
-          CERT=$(grep -i 'SHA-256 digest' cert.txt | head -1 | grep -oE '[0-9a-fA-F]{64}' | head -1)
-          if [ "$CERT" != "$EXPECTED_CERT_SHA256" ]; then
-            echo "::error::Signing certificate does not match the permanent Locker fingerprint"
-            exit 1
-          fi
-          sha256sum "Locker-${EXPECTED_VERSION}-rc.apk" | tee Locker-${EXPECTED_VERSION}-rc.sha256
+          APK="Locker-${EXPECTED_VERSION}-rc.apk"
+          HASH=$(sha256sum -- "$APK" | awk '{print $1}')
+          bash scripts/gate-release-apk.sh "$APK" "$HASH"
+          printf '%s  %s\n' "$HASH" "$APK" | tee "Locker-${EXPECTED_VERSION}-rc.sha256"
 
       - name: Upload release candidate artifact
         uses: actions/upload-artifact@v7

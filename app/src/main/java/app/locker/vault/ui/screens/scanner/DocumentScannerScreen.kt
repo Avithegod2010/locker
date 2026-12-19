@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
@@ -67,7 +68,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
-import androidx.core.content.FileProvider
 import app.locker.vault.core.AutoCaptureAction
 import app.locker.vault.core.AutoCaptureGate
 import app.locker.vault.core.AutoCaptureState
@@ -284,11 +284,8 @@ fun DocumentScannerScreen(onBack: () -> Unit) {
                 error = "Could not build the PDF."
                 return@launch
             }
-            val uri = FileProvider.getUriForFile(
-                context,
-                "${context.packageName}.files",
-                output
-            )
+            // Only the in-process vault repository reads this capture.
+            val uri = Uri.fromFile(output)
             val title = "Scan_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US)
                 .format(Date())
             val result = app.repository.importFile(

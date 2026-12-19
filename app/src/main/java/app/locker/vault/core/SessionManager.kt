@@ -63,7 +63,10 @@ class SessionManager(
     @Volatile
     private var appInBackground = false
     private var failedAttempts = preferences.failedAttempts(failureScope)
-    private var lockEpoch = 0
+    @Volatile private var lockEpoch = 0
+
+    /** A queued autofill write must not survive a lock and a later unlock. */
+    internal fun autofillWriteEpoch(): Int = lockEpoch
 
     /** Serialises the read-modify-write of [failedAttempts] across concurrent guesses. */
     private val attemptLock = Mutex()
@@ -134,9 +137,8 @@ class SessionManager(
     /**
      * Installs the master key and pending recovery code for a vault whose key material was just
      * adopted from a verified backup, without changing the visible session state yet. The
-     * restore flow finishes writing the database and files, marches the journal forward, and
-     * only then calls [enterRestoredVaultRecovery]. Keeping the state at SETUP until the commit
-     * is complete means a failed restore stays on the restore screen and shows its error.
+     * Caller must already have confirmed durable key material and installed data. Journal
+     * promotion and cleanup can be retried separately from entering recovery-code setup.
      */
     fun adoptRestoredVault(masterKey: ByteArray, recoveryCode: String): UnlockResult {
         if (masterKey.size != Crypto.MASTER_KEY_BYTES) {
@@ -147,8 +149,10 @@ class SessionManager(
         this.masterKey?.fill(0)
         this.masterKey = masterKey
         failedAttempts = 0
-        preferences.setFailedAttempts(0, failureScope)
         _pendingRecoveryCode.value = recoveryCode
+        // This counter is secondary to the completed key/data commit. A preference error
+        // must not leave an already-adopted vault stuck at SETUP.
+        runCatching { preferences.setFailedAttempts(0, failureScope) }
         return UnlockResult.Success
     }
 
@@ -166,6 +170,40 @@ class SessionManager(
         }
         _state.value = SessionState.RECOVERY
         return UnlockResult.Success
+    }
+
+    suspend fun unlockWithPassword(password: CharArray): UnlockResult = withContext(Dispatchers.Default) {
+        val epoch = lockEpoch
+        val attempt = bumpAttempt()
+        try {
+            val unwrapped = keyMaterialStore.unwrapWithPassword(password)
+                ?: return@withContext registerFailure(attempt)
+            if (lockEpoch != epoch) {
+                Crypto.wipe(unwrapped)
+                failedAttempts = 0
+                preferences.setFailedAttempts(0, failureScope)
+                return@withContext UnlockResult.LockedDuringUnlock
+            }
+            // After a restart, a password unlock can resume the code-saving screen for a
+            // durably restored vault. Never do this from a background/quiet unlock.
+            val restoredCode = runCatching {
+                if (!preferences.settings.value.onboardingComplete && keyMaterialStore.hasConfirmedFreshRestoreKey()) {
+                    keyMaterialStore.recoveryCodeCopy(unwrapped)
+                } else null
+            }.getOrNull()
+            if (restoredCode != null) {
+                val adopted = adoptRestoredVault(unwrapped, restoredCode)
+                if (adopted is UnlockResult.Success) enterRestoredVaultRecovery() else adopted
+            } else {
+                rememberPasswordForBackup(password)
+                completeUnlock(unwrapped, viaRecovery = false)
+                UnlockResult.Success
+            }
+        } catch (t: Throwable) {
+            UnlockResult.Failure(t.message ?: "Could not unlock")
+        } finally {
+            password.fill('\u0000')
+        }
     }
 
     /**

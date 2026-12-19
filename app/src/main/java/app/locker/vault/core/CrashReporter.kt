@@ -1,15 +1,15 @@
 package app.locker.vault.core
 
 import android.content.Context
-import android.os.Build
 import java.io.File
+import java.io.RandomAccessFile
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 /**
- * Writes uncaught-exception reports to an app-private file and nowhere else. The file is
- * capped so a crash loop cannot fill storage, and it is removed with the rest of the app data.
+ * Writes uncaught-exception metadata to a bounded app-private file and nowhere else.
+ * Both display and export only use the redacted view, including for older reports.
  */
 object CrashReporter {
     private const val MAX_BYTES = 200_000
@@ -19,43 +19,42 @@ object CrashReporter {
         val appContext = context.applicationContext
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
-            runCatching { append(appContext, thread, throwable) }
+            runCatching { append(appContext, throwable) }
             previous?.uncaughtException(thread, throwable)
         }
     }
 
-    fun file(context: Context): File = File(context.filesDir, "diagnostics/crash.log")
+    private fun file(context: Context): File = File(context.filesDir, "diagnostics/crash.log")
 
-    fun read(context: Context): String {
-        val file = file(context)
-        if (!file.exists()) return ""
-        return runCatching { file.readText() }.getOrDefault("")
-    }
+    @Synchronized
+    fun read(context: Context): String = CrashLogRedactor.redact(readTail(file(context), MAX_BYTES))
 
+    @Synchronized
     fun clear(context: Context) {
         runCatching { file(context).delete() }
     }
 
-    private fun append(context: Context, thread: Thread, throwable: Throwable) {
+    @Synchronized
+    private fun append(context: Context, throwable: Throwable) {
         val target = file(context)
         target.parentFile?.mkdirs()
         val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
-        val header = buildString {
-            append("=== ").append(stamp)
-            append(" · ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL)
-            append(" · Android ").append(Build.VERSION.RELEASE)
-            append(" · Locker ").append(app.locker.vault.BuildConfig.VERSION_NAME)
-            append(" · thread ").append(thread.name)
-            append(" ===\n")
-        }
-        val body = throwable.stackTraceToString()
-        val existing = if (target.exists() && target.length() > MAX_BYTES) {
-            runCatching { target.readText().takeLast(TRIM_TO_BYTES) }.getOrDefault("")
-        } else {
-            runCatching { target.readText() }.getOrDefault("")
-        }
-        runCatching {
-            target.writeText(existing + header + body + "\n\n")
-        }
+        val existingLimit = if (target.length() > MAX_BYTES - 24_000) TRIM_TO_BYTES else MAX_BYTES
+        val existing = CrashLogRedactor.redact(readTail(target, existingLimit))
+        val report = CrashLogRedactor.render(throwable, stamp)
+        target.writeText((existing + report).takeLast(MAX_BYTES))
     }
+
+    private fun readTail(file: File, maxBytes: Int): String = runCatching {
+        RandomAccessFile(file, "r").use { input ->
+            val length = input.length()
+            val count = length.coerceAtMost(maxBytes.toLong()).toInt()
+            input.seek(length - count)
+            val bytes = ByteArray(count)
+            input.readFully(bytes)
+            val raw = bytes.toString(Charsets.UTF_8)
+            // If a prefix was dropped, do not parse the potentially partial first line.
+            if (length > count) raw.substringAfter('\n', "") else raw
+        }
+    }.getOrDefault("")
 }

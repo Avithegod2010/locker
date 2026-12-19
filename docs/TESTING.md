@@ -113,7 +113,13 @@ Outstanding for 1.12.0:
   generic error banner, sample-only warning.
 - Interrupted restore: force-stop at `db_swapped` and `files_swapped`, then
   confirm startup recovery finishes or rolls back (disposable vault only).
-- Auto-backup retention: only names verified for this vault are deleted.
+- Auto-backup retention: use two disposable folders. Verify automatic snapshots in the
+  first folder, switch folders, and confirm that same-name files in the second folder
+  and older backups tracked by name alone are kept. A normal rotation in the second
+  folder should retain the newly verified copy and respect the keep limit for backups
+  whose document metadata can still be confirmed. No pruning should occur when the new
+  snapshot cannot be confirmed in the provider's listing. Automatic backup in a hidden
+  test vault must not prune main-vault copies or enroll hidden snapshots for pruning.
 - Sample-only gates in the UI: no real data, import, share or autofill while the
   public demo password is in force.
 - Autofill strict matching against a real app and a real saved website.
@@ -123,3 +129,20 @@ Device notes: screenshot protection can make the phone display appear black in
 `screencap`; DeX may redirect `uiautomator dump` to the external display. Always
 re-check the resumed activity before trusting taps, and install test builds with
 `adb install -r`. Use `pm clear` only for disposable test data.
+
+## Before a stable release
+
+1. On the exact commit, require Android unit tests, lint, the debug build, and
+   the repository secret scan. The offline APK-gate fixtures only verify the
+   gate's control flow; they are not proof of a real signature.
+2. On an Android test profile/device, install the previous stable signed build
+   and seed a disposable vault with dummy text, a password, and encrypted media.
+   Upgrade in place to the signed candidate without clearing data. Verify vault
+   unlock, content and thumbnails, and Android/Chrome Autofill with dummy data.
+3. In a separate disposable profile, restore a synthetic backup. Exercise Merge
+   with newer and older versions of the same item, an archive without a profile,
+   and interrupted recovery. Do not test recovery against your only vault.
+4. Record the candidate APK hash, signer, build commit, and device/OS results.
+   A subsequent build is not byte-identical evidence unless the hashes match.
+   Stable publication separately validates the exact staged signed APK and
+   rejects a scan or signer failure before upload.

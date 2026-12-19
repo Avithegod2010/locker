@@ -312,6 +312,13 @@ class VaultDb(
         }
     }
 
+    /** Rollback copies must not be created from a main file with uncheckpointed WAL pages. */
+    internal fun checkpointForRestore() {
+        writableDatabase.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { cursor ->
+            check(cursor.moveToFirst() && cursor.getInt(0) == 0) { "Could not checkpoint the restore database" }
+        }
+    }
+
     fun databaseFile(): java.io.File = appContext.getDatabasePath(databaseName)
 
     private val appContext: Context = context.applicationContext

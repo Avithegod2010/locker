@@ -23,19 +23,21 @@ data class AutofillTargets(val usernameId: AutofillId?, val passwordId: Autofill
  * response until the caller has confirmed the vault is unlocked.
  */
 object AutofillResponseFactory {
-    fun build(
+    internal fun build(
         targets: AutofillTargets,
         candidates: List<AutofillCandidate>,
-        packageName: String,
-        webDomain: String,
+        destination: AutofillDestination,
+        epoch: Int,
+        restoreGeneration: Long,
         approvedWebsites: List<String> = emptyList(),
         contextPackage: String = "app.locker.vault",
         inlineSpecs: List<*> = emptyList<Any>(),
         context: Context? = null
     ): FillResponse? {
         if (targets.usernameId == null && targets.passwordId == null) return null
+        if (targets.usernameId != null && targets.usernameId == targets.passwordId) return null
         val datasets = AutofillCandidates.eligible(
-            candidates, packageName, webDomain, approvedWebsites
+            candidates, destination.packageName, destination.origin.host, approvedWebsites
         )
             .mapIndexedNotNull { index, item ->
                 val presentation = presentation(contextPackage, item.title, item.username, item.website)
@@ -74,8 +76,9 @@ object AutofillResponseFactory {
         if (datasets.isEmpty()) return null
         return FillResponse.Builder().apply {
             datasets.forEach { dataset -> addDataset(dataset) }
-            targets.passwordId?.let { passwordId ->
-                val ids = listOfNotNull(passwordId, targets.usernameId).toTypedArray()
+            destination.saveClientState(targets, epoch, restoreGeneration)?.let { state ->
+                setClientState(state)
+                val ids = listOfNotNull(targets.passwordId, targets.usernameId).toTypedArray()
                 setSaveInfo(SaveInfo.Builder(SaveInfo.SAVE_DATA_TYPE_PASSWORD, ids).build())
             }
         }.build()

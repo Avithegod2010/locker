@@ -38,7 +38,15 @@ object AutofillMatching {
      * whitespace, unknown schemes, empty labels, leading/trailing dots, malformed characters and
      * numeric-only TLD-like garbage are rejected rather than repaired.
      */
-    fun normalizeHost(raw: String): String? {
+    fun normalizeHost(raw: String): String? = parseHost(raw, stripWww = true)
+
+    /** Saves update only the same host; read-time matching aliases must not select a write target. */
+    fun sameSaveHost(savedWebsite: String, destinationHost: String): Boolean {
+        val exactDestination = parseHost(destinationHost, stripWww = false) ?: return false
+        return parseHost(savedWebsite, stripWww = false) == exactDestination
+    }
+
+    private fun parseHost(raw: String, stripWww: Boolean): String? {
         if (raw.isEmpty() || raw.length > 2_048) return null
         // Whitespace and userinfo are ambiguity signals: never guess which part is the host.
         if (raw.any { it.isWhitespace() }) return null
@@ -75,7 +83,7 @@ object AutofillMatching {
 
         // Strip exactly one leading "www." and only when a registrable domain remains. Stripping
         // repeatedly would let "www.www.evil.test" masquerade as "evil.test".
-        val effective = if (labels.size > 2 && labels[0] == "www") labels.drop(1) else labels
+        val effective = if (stripWww && labels.size > 2 && labels[0] == "www") labels.drop(1) else labels
         return effective.joinToString(".")
     }
 

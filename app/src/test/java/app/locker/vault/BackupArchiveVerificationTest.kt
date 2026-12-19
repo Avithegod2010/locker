@@ -18,6 +18,16 @@ import java.util.Base64
  * just the header.
  */
 class BackupArchiveVerificationTest {
+    @Test
+    fun wireLimitIncludesFramingAndRejectsOversizeWithoutLargeFixtures() {
+        val archive = build()
+        val exact = BackupArchive.verify(archive.inputStream(), password, BackupArchive.Limits(maxArchiveBytes = archive.size.toLong()))
+        assertTrue(exact.isHealthy)
+        val over = BackupArchive.verify(archive.inputStream(), password, BackupArchive.Limits(maxArchiveBytes = archive.size.toLong() - 1))
+        assertFalse(over.isHealthy)
+        assertTrue(BackupArchive.Issue.LIMIT_EXCEEDED in over.issues)
+    }
+
     private val password = "correct backup password".toCharArray()
     private val master = Crypto.randomBytes(Crypto.MASTER_KEY_BYTES)
 
@@ -112,7 +122,7 @@ class BackupArchiveVerificationTest {
                 .put("collectionIds", org.json.JSONArray(item.collectionIds))
                 .put("parentId", item.parentId)
                 .put("hasThumbnail", false)
-                .put("wrappedFileKey", if (item.hasFile) "wrapped" else "")
+                .put("fileKey", if (item.hasFile) "wrapped" else "")
                 .toString()
             val encrypted = Crypto.encrypt(
                 master, payload.toByteArray(Charsets.UTF_8),

@@ -94,7 +94,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
@@ -245,11 +244,8 @@ fun VoiceRecorderScreen(onBack: () -> Unit) {
             .format(Date(file.lastModified()))
         scope.launch {
             val outcome = runCatching {
-                val uri = FileProvider.getUriForFile(
-                    context,
-                    "${context.packageName}.files",
-                    file
-                )
+                // Only the in-process vault repository reads this capture.
+                val uri = Uri.fromFile(file)
                 val imported = app.repository.importFile(
                     uri = uri,
                     type = VaultType.FILE,

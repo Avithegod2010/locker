@@ -12,6 +12,8 @@
 
 set -euo pipefail
 
+[[ $# -gt 0 ]] || { echo "No artifacts supplied for scanning" >&2; exit 2; }
+
 GITLEAKS_BIN="${GITLEAKS_BIN:-gitleaks}"
 GITLEAKS_CONFIG="${GITLEAKS_CONFIG:-.gitleaks.toml}"
 
@@ -39,28 +41,22 @@ status=0
 warned=0
 
 scan_one() {
-  local artifact="$1"
-  local dest="$work/$(basename "$artifact")"
-
-  if [ ! -e "$artifact" ]; then
-    echo "skip (not found): $artifact"
-    return 0
+  local artifact="$1" dest
+  if [[ ! -e "$artifact" || -L "$artifact" ]]; then
+    echo "::error::Missing or invalid artifact" >&2
+    return 1
   fi
-
+  dest=$(mktemp -d "$work/artifact.XXXXXX") || return 1
   echo "::group::Scanning $artifact"
-  mkdir -p "$dest"
-
   case "$artifact" in
-    *.apk|*.aab|*.zip|*.jar)
-      unzip -qq -o "$artifact" -d "$dest" || echo "note: partial extraction of $artifact"
-      ;;
-    *.tar.gz|*.tgz)
-      tar -xzf "$artifact" -C "$dest" || echo "note: partial extraction of $artifact"
-      ;;
-    *)
-      cp -R "$artifact" "$dest/" 2>/dev/null || true
-      ;;
+    *.apk|*.aab|*.zip|*.jar) unzip -qq -o "$artifact" -d "$dest" || return 1 ;;
+    *.tar.gz|*.tgz) tar -xzf "$artifact" -C "$dest" || return 1 ;;
+    *) cp -R -- "$artifact" "$dest/" || return 1 ;;
   esac
+  if [[ -z $(find "$dest" -type f -print -quit) || -n $(find "$dest" -type l -print -quit) ]]; then
+    echo "::error::Empty or invalid extraction" >&2
+    return 1
+  fi
 
   # Text assets (JS bundles, JSON, XML, resources) go through the full rule set.
   if "$GITLEAKS_BIN" dir "$dest" \
@@ -68,30 +64,33 @@ scan_one() {
       --redact \
       --no-banner \
       --exit-code 1 \
-      --max-target-megabytes 10 \
       --report-format json \
       --report-path "$work/report.json"; then
     echo "gitleaks: clean"
   else
-    echo "::error::gitleaks found credential-like material in $artifact"
+    echo "::error::gitleaks failed or found credential-like material in $artifact"
     status=1
   fi
 
   # Binary payloads: list only the files that contain high-signal shapes, so no
   # matched value can ever reach the log.
-  local hits
-  hits="$(grep -rlaE "$FAIL_PATTERNS" "$dest" 2>/dev/null | sed "s#$dest#<artifact>#" | sort -u || true)"
+  local hits rc=0
+  grep -rlaE "$FAIL_PATTERNS" "$dest" > "$work/hits" || rc=$?
+  if [[ $rc -gt 1 ]]; then echo "::error::Binary scan failed" >&2; return 1; fi
+  hits="$(sed "s#$dest#<artifact>#" "$work/hits" | sort -u)"
   if [ -n "$hits" ]; then
     echo "::error::credential-shaped strings inside $artifact:"
-    printf '%s\n' "$hits" | head -n 20
+    printf '%s\n' "$hits" | awk 'NR <= 20'
     status=1
   fi
 
-  local warn
-  warn="$(grep -rlaE "$WARN_PATTERNS" "$dest" 2>/dev/null | sed "s#$dest#<artifact>#" | sort -u || true)"
+  local warn rc=0
+  grep -rlaE "$WARN_PATTERNS" "$dest" > "$work/hits" || rc=$?
+  if [[ $rc -gt 1 ]]; then echo "::error::Binary scan failed" >&2; return 1; fi
+  warn="$(sed "s#$dest#<artifact>#" "$work/hits" | sort -u)"
   if [ -n "$warn" ]; then
     echo "::warning::review these (may be an intentional embedded key):"
-    printf '%s\n' "$warn" | head -n 20
+    printf '%s\n' "$warn" | awk 'NR <= 20'
     warned=1
   fi
 

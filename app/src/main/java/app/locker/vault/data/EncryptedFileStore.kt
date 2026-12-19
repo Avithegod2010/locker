@@ -15,6 +15,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -361,14 +362,15 @@ class EncryptedFileStore(context: Context, dirName: String = "vault") {
     ): File? = withContext(Dispatchers.IO) {
         val target = storageFile(item, thumbnail = false)
         if (!target.exists()) return@withContext null
-        val safeName = safeFileName(item.fileName.ifBlank { item.title })
-        val outputFile = File(shareDir, "${item.id}_${System.currentTimeMillis()}_$safeName").apply {
+        val displayName = safeFileName(item.fileName.ifBlank { item.title })
+        val outputFile = File(shareDir, "${safeName(item.id)}_${System.currentTimeMillis()}_$displayName").apply {
             parentFile?.mkdirs()
             // Owner-only permissions inside the app-private cache directory.
             setReadable(true, true)
             setWritable(true, true)
         }
         val fileKey = unwrapFileKey(masterKey, item) ?: return@withContext null
+        var complete = false
         try {
             val ok = outputFile.outputStream().use { output ->
                 decryptToOutput(
@@ -382,19 +384,18 @@ class EncryptedFileStore(context: Context, dirName: String = "vault") {
                     expectedHash = item.contentHash.takeIf { it.isNotBlank() }
                 )
             }
-            if (ok) {
-                // The external viewer/share target gets a short-lived copy, not a permanent one.
-                cleanupScope.launch {
-                    delay(120_000)
-                    runCatching { outputFile.delete() }
-                }
-                outputFile
-            } else {
-                outputFile.delete()
-                null
+            ensureActive()
+            if (!ok) return@withContext null
+            // The external viewer/share target gets a short-lived copy, not a permanent one.
+            cleanupScope.launch {
+                delay(120_000)
+                runCatching { outputFile.delete() }
             }
+            complete = true
+            outputFile
         } finally {
             Crypto.wipe(fileKey)
+            if (!complete) runCatching { outputFile.delete() }
         }
     }
 
@@ -415,17 +416,21 @@ class EncryptedFileStore(context: Context, dirName: String = "vault") {
             setReadable(true, true)
             setWritable(true, true)
         }
-        val ok = MediaMetadataStripper.strip(source, stripped, item.mimeType, remove)
-        source.delete()
-        if (!ok) {
-            stripped.delete()
-            return@withContext null
+        var complete = false
+        try {
+            val ok = MediaMetadataStripper.strip(source, stripped, item.mimeType, remove)
+            ensureActive()
+            if (!ok) return@withContext null
+            cleanupScope.launch {
+                delay(120_000)
+                runCatching { stripped.delete() }
+            }
+            complete = true
+            stripped
+        } finally {
+            runCatching { source.delete() }
+            if (!complete) runCatching { stripped.delete() }
         }
-        cleanupScope.launch {
-            delay(120_000)
-            runCatching { stripped.delete() }
-        }
-        stripped
     }
 
     suspend fun exportToStream(
@@ -460,6 +465,26 @@ class EncryptedFileStore(context: Context, dirName: String = "vault") {
 
     fun rawThumbnail(itemId: String, blobId: String = ""): File =
         thumbnailFile(ItemStorage.storageId(itemId, blobId))
+
+    /** Verify a staged encrypted blob against its selected metadata without exporting plaintext. */
+    internal fun validateRestoreBlob(source: File, masterKey: ByteArray, item: VaultItem, thumbnail: Boolean): Boolean {
+        if (!source.isFile) return false
+        val fileKey = unwrapFileKey(masterKey, item) ?: return false
+        return try {
+            val discard = object : OutputStream() {
+                override fun write(b: Int) = Unit
+                override fun write(b: ByteArray, off: Int, len: Int) = Unit
+            }
+            decryptToOutput(
+                source, discard, fileKey, item.id, if (thumbnail) KIND_THUMB else KIND_FILE,
+                Long.MAX_VALUE, if (thumbnail) -1L else item.sizeBytes,
+                if (thumbnail) null else item.contentHash.takeIf { it.isNotBlank() },
+                requireNonEmpty = thumbnail
+            )
+        } finally {
+            Crypto.wipe(fileKey)
+        }
+    }
 
     fun writeRawFile(itemId: String, input: InputStream, blobId: String = "") {
         writeRaw(encryptedFile(ItemStorage.storageId(itemId, blobId)), input)
@@ -606,7 +631,8 @@ class EncryptedFileStore(context: Context, dirName: String = "vault") {
         kind: Int,
         maxBytes: Long,
         expectedSize: Long,
-        expectedHash: String?
+        expectedHash: String?,
+        requireNonEmpty: Boolean = false
     ): Boolean {
         var totalBytes = 0L
         val digest = expectedHash?.let { MessageDigest.getInstance("SHA-256") }
@@ -642,7 +668,7 @@ class EncryptedFileStore(context: Context, dirName: String = "vault") {
                     index++
                 }
             }
-            if (expectedSize >= 0 && totalBytes != expectedSize) return false
+            if (!isDecryptedSizeValid(totalBytes, expectedSize, requireNonEmpty)) return false
             if (digest != null) {
                 val actual = digest.digest().joinToString("") { "%02x".format(it) }
                 if (!actual.equals(expectedHash, ignoreCase = true)) return false
@@ -968,12 +994,18 @@ class EncryptedFileStore(context: Context, dirName: String = "vault") {
             "pdf" -> "application/pdf"
             "txt", "md" -> "text/plain"
             "mp4", "mkv", "mov" -> "video/$ext"
-            "mp3", "wav", "m4a" -> "audio/$ext"
+            "mp3", "wav" -> "audio/$ext"
+            "m4a" -> "audio/mp4"
             else -> "application/octet-stream"
         }
     }
 
     companion object {
+        // Only authenticated chunks contribute to actualBytes. A valid empty
+        // file body is allowed, but restoration must not accept an empty thumbnail.
+        internal fun isDecryptedSizeValid(actualBytes: Long, expectedSize: Long, requireNonEmpty: Boolean): Boolean =
+            (!requireNonEmpty || actualBytes > 0L) && (expectedSize < 0L || actualBytes == expectedSize)
+
         private val MAGIC = EncryptedFileFormat.MAGIC
         private const val VERSION: Int = EncryptedFileFormat.VERSION
         private const val CHUNK_SIZE = EncryptedFileFormat.CHUNK_SIZE

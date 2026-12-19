@@ -3,9 +3,13 @@ package app.locker.vault.ui.screens.viewer
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Row
@@ -17,13 +21,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -32,30 +37,36 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.locker.vault.R
 import app.locker.vault.core.Ocr
 import app.locker.vault.data.EncryptedPdfSource
 import app.locker.vault.data.EncryptedProxyFile
-import app.locker.vault.data.LazyPdfRenderer
+import app.locker.vault.data.PdfSource
+import app.locker.vault.data.PdfViewerBounds
 import app.locker.vault.data.PdfTextIndex
 import app.locker.vault.ui.LocalAppContainer
 import app.locker.vault.ui.components.BackTopBar
 import app.locker.vault.ui.components.EmptyState
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -65,15 +76,20 @@ fun PdfViewerScreen(itemId: String, onBack: () -> Unit) {
     val app = LocalAppContainer.current
     val items by app.repository.items.collectAsStateWithLifecycle()
     val item = remember(itemId, items) { items.firstOrNull { it.id == itemId } }
-    var rendererSession by remember { mutableStateOf<LazyPdfRenderer?>(null) }
-    var ready by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var totalPages by remember { mutableStateOf(0) }
     val context = LocalContext.current
-    // Every tool call opens its own encrypted reader; nothing is decrypted to the cache.
-    val pdfSource = remember(item?.id) {
+    val pdfSource = remember(item?.id, item?.updatedAt, context) {
         item?.let { EncryptedPdfSource(context, app.repository, it.id) }
     }
+    val renderMutex = remember { Mutex() }
+    var totalPages by remember(pdfSource) { mutableIntStateOf(0) }
+    var error by remember(pdfSource) { mutableStateOf(false) }
+    var pageIndex by rememberSaveable(itemId) { mutableIntStateOf(0) }
+    var bitmap by remember(pdfSource, pageIndex) { mutableStateOf<Bitmap?>(null) }
+    var pageFailed by remember(pdfSource, pageIndex) { mutableStateOf(false) }
+    var zoomLevel by rememberSaveable(itemId) { mutableIntStateOf(0) }
+    var showJump by remember { mutableStateOf(false) }
+    var jumpInput by remember { mutableStateOf("") }
+    var showSearch by rememberSaveable(itemId) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var indexing by remember { mutableStateOf(false) }
     var searchable by remember(itemId, item?.ocrText) {
@@ -83,42 +99,50 @@ fun PdfViewerScreen(itemId: String, onBack: () -> Unit) {
     var indexedPages by remember { mutableIntStateOf(0) }
     var showTools by remember { mutableStateOf(false) }
 
-    LaunchedEffect(itemId) {
-        ready = false
-        rendererSession?.let { old ->
-            withContext(Dispatchers.IO) { runCatching { old.close() } }
-        }
-        rendererSession = null
-        totalPages = 0
-        error = null
-        val current = item
-        if (current == null) {
-            error = "This document isn't available."
-            return@LaunchedEffect
-        }
-        val source = pdfSource
-        if (source == null) {
-            error = "This document isn't available."
-            return@LaunchedEffect
-        }
-        val result = withContext(Dispatchers.IO) {
-            runCatching { LazyPdfRenderer(source) }
-        }
-        result.onSuccess { session ->
-            rendererSession = session
-            totalPages = session.pageCount
-            ready = true
-            error = null
-        }.onFailure {
-            error = it.message ?: "Could not render this PDF"
+    LaunchedEffect(pdfSource) {
+        val source = pdfSource ?: return@LaunchedEffect
+        try {
+            val count = renderMutex.withLock {
+                withContext(Dispatchers.IO) { source.withViewerRenderer { it.pageCount } }
+            }
+            if (count <= 0) error = true else {
+                pageIndex = pageIndex.coerceIn(0, count - 1)
+                totalPages = count
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            error = true
         }
     }
 
-    DisposableEffect(Unit) {
-        onDispose {
-            val session = rendererSession
-            rendererSession = null
-            runCatching { session?.close() }
+    LaunchedEffect(pdfSource, totalPages, pageIndex) {
+        val source = pdfSource ?: return@LaunchedEffect
+        if (pageIndex !in 0 until totalPages) return@LaunchedEffect
+        val index = pageIndex
+        try {
+            bitmap = renderMutex.withLock {
+                withContext(Dispatchers.IO) {
+                    source.withViewerRenderer { renderer ->
+                        renderer.openPage(index).use { page ->
+                            val size = PdfViewerBounds.bitmapSize(page.width, page.height)
+                            val preview = Bitmap.createBitmap(size.width, size.height, Bitmap.Config.ARGB_8888)
+                            try {
+                                preview.eraseColor(Color.WHITE)
+                                page.render(preview, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                preview
+                            } catch (failure: Exception) {
+                                preview.recycle()
+                                throw failure
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            pageFailed = true
         }
     }
 
@@ -168,7 +192,10 @@ fun PdfViewerScreen(itemId: String, onBack: () -> Unit) {
             title = item?.title ?: "PDF",
             onBack = onBack,
             actions = {
-                if (item != null && pdfSource != null) {
+                if (item != null && pdfSource != null && totalPages > 0) {
+                    IconButton(onClick = { showSearch = !showSearch }) {
+                        Icon(Icons.Rounded.Search, stringResource(R.string.pdf_viewer_search))
+                    }
                     IconButton(onClick = { showTools = true }) {
                         Icon(
                             Icons.Rounded.Build,
@@ -180,53 +207,95 @@ fun PdfViewerScreen(itemId: String, onBack: () -> Unit) {
             }
         )
         when {
-            error != null -> EmptyState(
+            error || item == null -> EmptyState(
                 icon = Icons.Rounded.Description,
-                title = "Could not open PDF",
-                subtitle = error ?: ""
+                title = stringResource(R.string.pdf_viewer_unavailable),
+                subtitle = ""
             )
-
-            !ready -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+            totalPages == 0 -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
             }
-
-            else -> LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .navigationBarsPadding(),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
-                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)
-            ) {
-                item {
+            else -> Column(Modifier.fillMaxSize().navigationBarsPadding()) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { pageIndex-- }, enabled = pageIndex > 0) {
+                        Text(stringResource(R.string.pdf_viewer_previous))
+                    }
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = { jumpInput = (pageIndex + 1).toString(); showJump = true }) {
+                        Text(stringResource(R.string.pdf_viewer_page_of, pageIndex + 1, totalPages))
+                    }
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = { pageIndex++ }, enabled = pageIndex + 1 < totalPages) {
+                        Text(stringResource(R.string.pdf_viewer_next))
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { zoomLevel-- }, enabled = zoomLevel > 0) {
+                        Text(stringResource(R.string.pdf_viewer_zoom_out))
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Text(stringResource(R.string.pdf_viewer_zoom_level, 100 + zoomLevel * 50))
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = { zoomLevel++ }, enabled = zoomLevel < 4) {
+                        Text(stringResource(R.string.pdf_viewer_zoom_in))
+                    }
+                }
+                if (showSearch) {
                     PdfSearchCard(
-                        searchable = searchable,
-                        indexing = indexing,
-                        message = indexMessage,
-                        preview = if (searchable) {
-                            PdfTextIndex.preview(item?.ocrText.orEmpty())
-                        } else {
-                            "Recognise the text on this device so the document can be found by its contents."
-                        },
-                        pages = indexedPages,
-                        onIndex = ::indexText
+                        searchable = searchable, indexing = indexing, message = indexMessage,
+                        preview = if (searchable) PdfTextIndex.preview(item?.ocrText.orEmpty())
+                            else "Recognise the text on this device so the document can be found by its contents.",
+                        pages = indexedPages, onIndex = ::indexText
                     )
                 }
-                itemsIndexed((0 until minOf(totalPages, MAX_PAGES)).toList()) { index, _ ->
-                    LazyPdfPage(session = rendererSession, index = index)
-                }
-
-                if (totalPages > MAX_PAGES) {
-                    item {
-                        Text(
-                            "Showing the first $MAX_PAGES of $totalPages pages.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(8.dp)
-                        )
+                val current = bitmap
+                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(8.dp)) {
+                    when {
+                        current != null -> {
+                            val ratio = current.width.toFloat() / current.height
+                            val width = PdfViewerBounds.displayWidth(
+                                maxWidth.value, ratio, 1f + zoomLevel * .5f
+                            ).dp
+                            Box(
+                                Modifier.fillMaxSize().horizontalScroll(rememberScrollState())
+                                    .verticalScroll(rememberScrollState()),
+                                contentAlignment = Alignment.TopCenter
+                            ) {
+                                Image(current.asImageBitmap(),
+                                    stringResource(R.string.pdf_viewer_page_of, pageIndex + 1, totalPages),
+                                    modifier = Modifier.width(width).height(width / ratio),
+                                    contentScale = ContentScale.Fit)
+                            }
+                        }
+                        pageFailed -> Text(stringResource(R.string.pdf_viewer_page_failed),
+                            modifier = Modifier.align(Alignment.Center))
+                        else -> CircularProgressIndicator(Modifier.align(Alignment.Center))
                     }
                 }
             }
         }
+    }
+
+    if (showJump && totalPages > 0) {
+        val target = jumpInput.toIntOrNull()?.takeIf { it in 1..totalPages }
+        AlertDialog(
+            onDismissRequest = { showJump = false },
+            title = { Text(stringResource(R.string.pdf_viewer_jump)) },
+            text = {
+                OutlinedTextField(jumpInput, { jumpInput = it.filter(Char::isDigit).take(10) },
+                    singleLine = true, label = { Text(stringResource(R.string.pdf_viewer_page_number)) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+            },
+            confirmButton = {
+                TextButton(enabled = target != null, onClick = {
+                    if (target != null) pageIndex = target - 1
+                    showJump = false
+                }) { Text(stringResource(R.string.pdf_viewer_open_page)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showJump = false }) { Text(stringResource(android.R.string.cancel)) }
+            }
+        )
     }
 
     val toolItem = item
@@ -242,49 +311,14 @@ fun PdfViewerScreen(itemId: String, onBack: () -> Unit) {
     }
 }
 
-@Composable
-private fun LazyPdfPage(session: LazyPdfRenderer?, index: Int) {
-    val bitmap by produceState<Bitmap?>(initialValue = null, session, index) {
-        value = withContext(Dispatchers.IO) {
-            session?.renderPage(index, 1000)
-        }
+private fun <T> PdfSource.withViewerRenderer(block: (PdfRenderer) -> T): T {
+    val descriptor = open() ?: error("Could not open encrypted document")
+    val renderer = try { PdfRenderer(descriptor) } catch (failure: Exception) {
+        runCatching { descriptor.close() }
+        throw failure
     }
-    Column {
-        val pageBitmap = bitmap
-        if (pageBitmap != null) {
-            Image(
-                bitmap = pageBitmap.asImageBitmap(),
-                contentDescription = "Page ${index + 1}",
-                contentScale = ContentScale.FillWidth,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surfaceContainer)
-            )
-        } else {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(360.dp)
-                    .background(MaterialTheme.colorScheme.surfaceContainer),
-                contentAlignment = Alignment.Center
-            ) {
-                CircularProgressIndicator(
-                    color = MaterialTheme.colorScheme.primary,
-                    strokeWidth = 2.dp
-                )
-            }
-        }
-        Spacer(Modifier.height(4.dp))
-        Text(
-            "Page ${index + 1}",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 4.dp)
-        )
-    }
+    return renderer.use(block)
 }
-
-private const val MAX_PAGES = 10
 
 /** Shows whether this PDF's text has been indexed and offers a one-tap local OCR pass. */
 @Composable
